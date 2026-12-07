@@ -1,0 +1,84 @@
+---
+title: Experiment Trends
+description: Chart evaluator metrics across experiments with bar and line charts
+---
+
+The **Trends** tab charts your evaluator metrics across experiments, so you can see at a glance whether prompt, model, or data changes are improving your results. Each chart plots one metric, with experiments on the x-axis and metric values on the y-axis.
+
+Use Trends to spot regressions and improvements across many experiments. To inspect individual inputs and outputs for up to five experiments, use [Compare experiments](/concepts/experiments/compare) instead.
+
+## Prerequisites
+
+To use Trends, you will need:
+
+- A project containing experiments that have evaluator metrics, created either using [playgrounds](/concepts/experiments/running-experiments-in-console), or in [code](/sdk-api/experiments/running-experiments)
+
+## View trends
+
+1. Open the **Experiments** tab in your project.
+1. Select the **Trends** tab.
+
+   ![The Trends tab showing line charts for the Correctness, Context Adherence, and Completeness metrics across ten experiments, with a tooltip on one point](/images/concepts/experiments/trends-line-charts.webp)
+
+By default, Trends charts up to five available metrics, preferring percentage metrics, for your selected experiments. If you have not selected any experiments in the Experiments tab, Trends uses your 50 most recent experiments.
+
+<Note>
+Experiments you check in the Experiments tab carry over to Trends. If you select more than 50, Trends uses the 50 most recent of your selection.
+</Note>
+
+## Choose evaluator metrics
+
+Use the **Evaluators** button to choose which metrics are charted.
+
+1. Select **Evaluators**.
+1. Check the metrics you want to chart. You can select up to five.
+
+Trends supports evaluator metrics that return a number, a percentage, or a boolean. Boolean metrics are charted as the percentage of `true` values. Metrics with other output types, such as text, are not available.
+
+Each selected metric gets its own chart. Metrics that have no values for the selected experiments are not charted.
+
+## Choose experiments
+
+Use the **Experiments** button to choose which experiments are charted. Choose one of the following options, then select **Apply**:
+
+| Option | Description |
+| --- | --- |
+| **Recent 50 Experiments** | The 50 most recently created experiments. |
+| **Top 50 Ranking Experiments** | The experiments with the highest ranking score, up to 50. |
+| **Custom Experiments** | Pick experiments yourself. Use the search box to filter by name, and check up to 50 experiments. The ranking score of each experiment is shown beside it. |
+
+![The experiment selection popover with the Custom Experiments option selected, showing a search box, a checklist of experiments with their ranking scores, and Cancel and Apply buttons](/images/concepts/experiments/trends-select-experiments.webp)
+
+## Switch between line and bar charts
+
+Use the **Chart type** dropdown to switch between:
+
+- **Line**: shows how a metric changes from one experiment to the next. This is the default.
+- **Bar**: shows each experiment's value as a separate bar, which makes it easier to compare individual experiments.
+
+## Combine metrics in one chart
+
+By default, each metric has its own chart. Check the **Combine selected metrics in one chart** option to plot all the selected metrics together, which is useful for seeing how metrics move relative to each other.
+
+## Read the charts
+
+- Hover over a point or bar to see its exact value.
+- Experiment names on the x-axis can be long. Hover over, or use the keyboard to focus, an axis label to see the full experiment name. Press <kbd>Esc</kbd> to dismiss the tooltip.
+
+## Troubleshooting
+
+- **The Trends tab isn't showing**: Trends is only available in projects that have experiments, and may not yet be enabled for your deployment. Contact your Galileo administrator if the tab is missing.
+- **I don't see my metric in the Evaluators list**: Only numeric, percentage, and boolean metrics can be charted.
+- **A chart says there are no values**: None of the selected experiments has a value for that metric. Check that the metric was enabled when the experiments ran.
+
+## Next steps
+
+<CardGroup cols={2}>
+<Card title="Compare experiments" icon="not-equal" href="/concepts/experiments/compare" horizontal>
+  Compare up to five experiments side by side, including inputs and outputs.
+</Card>
+
+<Card title="Run experiments with code" icon="code" href="/sdk-api/experiments/running-experiments" horizontal>
+  Learn how to run experiments in Galileo.
+</Card>
+</CardGroup>
