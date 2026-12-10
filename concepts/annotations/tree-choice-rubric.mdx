@@ -1,0 +1,48 @@
+---
+title: Tree Choice rubric fields
+description: Build hierarchical rubric fields for annotation queues
+---
+
+A **Tree Choice** field lets annotators classify a record by drilling down through a hierarchy of options, such as `Animals > Mammals > Dogs`. Use it when a flat list of choices is too coarse and you want annotations at the level of detail the annotator can justify.
+
+Tree Choice is available as a field type for [annotation queue](/concepts/annotations/overview#annotation-queues) rubrics, alongside the other field types such as Choice, Score, Star, Text, and Thumbs Up & Down.
+
+## Create a Tree Choice field
+
+1. Open the queue's rubric and add a field.
+2. Select **Tree Choice** as the field type.
+3. Build the option tree in the **Builder**. You can also switch to **YAML** and enter the tree there.
+
+### Add options with the Builder
+
+The Builder starts empty. Select **Add** to create the first top-level option, then give it a label. Once the tree has at least one option, the top-level **Add** button is hidden. It reappears if you delete every option.
+
+Each row has a **+ Add** menu with two choices:
+
+| Choice           | What it does                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Child item**   | Adds an empty option as the last child of the row.                                                                                                           |
+| **Sibling item** | Adds an empty option at the same level, directly after the row. If the row has its own children, they stay under it. At the top level, this adds another top-level option. |
+
+To remove an option, select the trash icon on its row. This also removes everything nested under it.
+
+Every option needs a label. The same validation applies to new rows as to existing ones.
+
+### Limits
+
+| Limit                | Value | What happens at the limit                                                                      |
+| -------------------- | ----- | ---------------------------------------------------------------------------------------------- |
+| Options at one level | 20    | You can't add another option at that level. Options at other levels aren't affected.           |
+| Nesting depth        | 20    | **Child item** is disabled on options at the deepest level.                                    |
+
+The Builder shows a warning when you reach either limit.
+
+<Note>
+  These limits are enforced in the Builder only. They don't apply to a tree entered in YAML.
+</Note>
+
+## Annotate with a Tree Choice field
+
+Annotators pick an option from a series of drop-downs. Choosing an option that has children opens another drop-down for the next level. The annotation is recorded once the annotator selects an option with no children, so every annotation points to the most specific option in its branch.
+
+Like other rubric fields, a Tree Choice field can be [required or optional](/concepts/annotations/overview#required-and-optional-rubric-fields).
