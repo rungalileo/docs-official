@@ -11,6 +11,12 @@ A trace is a tree of spans. The root span is the span with no parent. With its r
 
 ![A whole trace. One root span has no parent, for example a POST /chat request. Three child spans hang under it: an LLM span for the chat call, a tool span for the tool call, and an LLM span for the final answer.](/images/concepts/logging/how-data-reaches-ao/trace-whole.png)
 
+## Failed spans
+
+A span fails when it sets `splunk_ao.status_code` to 400 or more. Without `splunk_ao.status_code`, a span with the OpenTelemetry status `ERROR` is stored with status code 400. A failed span also gets an error message, from the status description or from the span's exception.
+
+Evaluators do not run on a failed span, and its metrics show an error with [code 2010](https://docs.galileo.ai/references/faqs/errors-catalog). Metrics that combine the scores of child spans also show an error on every span above it, up to the trace. This happens even when a later retry succeeded.
+
 ## Find your route
 
 The Splunk AO Python SDK (`splunk-ao`) exports OpenTelemetry (OTLP) traces. Your own OpenTelemetry setup uses the same endpoint as the SDK.
