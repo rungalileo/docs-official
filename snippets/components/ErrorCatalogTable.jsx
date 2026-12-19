@@ -179,8 +179,8 @@ export const ErrorCatalogTable = () => {
       "error_type": "data_validation_error",
       "error_group": "shared",
       "severity": "high",
-      "default_message": "The URL resolves to a disallowed internal address.",
-      "user_action": "Use a publicly routable URL or update the GALILEO_SSRF_BLOCKED_IP_RANGES setting.",
+      "default_message": "Outbound requests to this host are not allowed.",
+      "user_action": "Use a publicly resolvable URL. To reach a private endpoint, ask your operator to add it to the SSRF allowlist.",
       "retriable": false,
       "http_status_code": 422
     },
@@ -279,6 +279,56 @@ export const ErrorCatalogTable = () => {
       "default_message": "The judge model's response was cut off before it finished, so this metric couldn't be scored.",
       "user_action": "Switch to a less verbose judge model, or turn off step-by-step reasoning or ask for a concise rationale in the metric's prompt. To change these settings on a preset metric, duplicate it first.",
       "retriable": true
+    },
+    {
+      "error_code": 1029,
+      "error_type": "data_validation_error",
+      "error_group": "shared",
+      "severity": "low",
+      "default_message": "A filter or sort in this request is not valid.",
+      "user_action": "Check the filter and sort names, operators and values in the request, then try again.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 1030,
+      "error_type": "data_validation_error",
+      "error_group": "shared",
+      "severity": "medium",
+      "default_message": "A run with this name and task type already exists in this project.",
+      "user_action": "Please use another run name.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 1031,
+      "error_type": "system_error",
+      "error_group": "shared",
+      "severity": "medium",
+      "default_message": "The configuration sync from S3 failed. The service keeps serving its local copy.",
+      "user_action": "Check the feature-flag reader credentials and the cluster's access to S3.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 1032,
+      "error_type": "system_error",
+      "error_group": "shared",
+      "severity": "high",
+      "default_message": "The streaming pipeline is temporarily unavailable, so the write could not be confirmed. Some records may already be stored.",
+      "user_action": "Retry the same request after the Retry-After delay, with the same record ids and created_at values; if it persists, contact support.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 1034,
+      "error_type": "system_error",
+      "error_group": "shared",
+      "severity": "high",
+      "default_message": "The scorer settings were saved, but the metric computation could not be queued.",
+      "user_action": "Do not save the same settings again. Request a metric recompute of the run for the changed scorers.",
+      "retriable": false,
+      "http_status_code": 503
     },
     {
       "error_code": 1403,
@@ -446,8 +496,8 @@ export const ErrorCatalogTable = () => {
       "error_type": "data_validation_error",
       "error_group": "metrics",
       "severity": "medium",
-      "default_message": "Cannot recompute metrics because the number of matching steps exceeds the allowed limit.",
-      "user_action": "Refine your filters to reduce the number of steps before recomputing metrics.",
+      "default_message": "Cannot recompute metrics because the number of matching traces exceeds the allowed limit.",
+      "user_action": "Refine your filters to reduce the number of traces before recomputing metrics.",
       "retriable": false,
       "http_status_code": 422
     },
@@ -577,6 +627,208 @@ export const ErrorCatalogTable = () => {
       "default_message": "This metric version's stored code does not match the code that was uploaded for it, so it was not run.",
       "user_action": "Save the metric's code again to create a new version. If the metric is synced from another cluster, or this persists, contact support.",
       "retriable": false
+    },
+    {
+      "error_code": 2031,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "Session-level metrics were not computed because this session's traces could not be read when it was scored.",
+      "user_action": "Recompute this session's metrics. If this persists, contact support.",
+      "retriable": true
+    },
+    {
+      "error_code": 2032,
+      "error_type": "workflow_error",
+      "error_group": "metrics",
+      "severity": "high",
+      "default_message": "This metric version has no record of the code uploaded for it, so it was not run.",
+      "user_action": "Save the metric's code again to create a new version, and select it in any run whose metric settings pin the old version. If the metric is synced from another cluster, or this persists, contact support.",
+      "retriable": false
+    },
+    {
+      "error_code": 2033,
+      "error_type": "not_applicable_reason",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "We do not support scoring for spans under an llm or control span.",
+      "user_action": "The rest of the trace is scored as usual. No action needed.",
+      "retriable": false
+    },
+    {
+      "error_code": 2034,
+      "error_type": "workflow_error",
+      "error_group": "metrics",
+      "severity": "medium",
+      "default_message": "This code metric cannot be turned on because of the package policy.",
+      "user_action": "Save the metric again so that its packages are checked. If the message names a blocked package version, declare an allowed version, or wait until the policy allows one. If the message says a package is not on the allowed package list, remove that dependency, or ask your administrator to allow the package.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2035,
+      "error_type": "workflow_error",
+      "error_group": "metrics",
+      "severity": "medium",
+      "default_message": "This code metric cannot run because of the package policy.",
+      "user_action": "When the message says to save the metric, saving creates a new version, so select it in any run whose metric settings pin the old version, and make it the default if the metric has an explicit default version. If the metric is synced from another cluster, or this persists, contact support.",
+      "retriable": false
+    },
+    {
+      "error_code": 2036,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "This trace has more spans than the scorer can read, so it was not scored.",
+      "user_action": "To score this work, split it into smaller traces. If this persists, contact support.",
+      "retriable": false
+    },
+    {
+      "error_code": 2037,
+      "error_type": "configuration_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The organization has insufficient Luna decision model input tokens for this evaluation.",
+      "user_action": "Check the organization's remaining Luna allowance for more details.",
+      "retriable": false,
+      "http_status_code": 402
+    },
+    {
+      "error_code": 2038,
+      "error_type": "system_error",
+      "error_group": "metrics",
+      "severity": "medium",
+      "default_message": "The Luna input-token allowance could not be verified.",
+      "user_action": "Retry the evaluation later. Contact support if the problem persists.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2039,
+      "error_type": "workflow_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "This metric was not computed because an evaluator budget for this month is used up.",
+      "user_action": "Metrics skipped while the budget is used up are not computed later on their own. After the budget resets or the cap is raised, recompute them.",
+      "retriable": false
+    },
+    {
+      "error_code": 2040,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "This session is larger than the scorer can read, so its session metrics were not computed.",
+      "user_action": "To score this work, split it into smaller sessions. If this persists, contact support.",
+      "retriable": false
+    },
+    {
+      "error_code": 2041,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The selected evaluator version does not have a saved prompt to preview.",
+      "user_action": "Save a new evaluator version before previewing its prompt.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2042,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The saved evaluator prompt could not be loaded for preview.",
+      "user_action": "Save a new evaluator version and try again. Contact support if the problem persists.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2043,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The selected record could not be found in this run for prompt preview.",
+      "user_action": "Select a record from the requested run and try again.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2044,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The selected record is structurally incomplete and cannot be previewed yet.",
+      "user_action": "Wait for the record's spans to arrive, then try the prompt preview again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2045,
+      "error_type": "not_found_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "Evaluator cost caps are not enabled.",
+      "user_action": "Ask your Galileo administrator to enable evaluator cost caps.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2046,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The project cap is above the organization cap.",
+      "user_action": "Set a project cap at or below the organization cap.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2047,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "The cap id does not belong to this organization or project.",
+      "user_action": "Leave out the id to create a new cap, or send the id of the current cap.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2048,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "This organization or project already has the maximum number of evaluator cost alerts.",
+      "user_action": "Delete an alert that you no longer need, then try again.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2049,
+      "error_type": "system_error",
+      "error_group": "metrics",
+      "severity": "high",
+      "default_message": "Grouped metrics from different record levels could not be combined.",
+      "user_action": "Retry after the deployment finishes rolling out. If it persists, contact support.",
+      "retriable": true,
+      "http_status_code": 500
+    },
+    {
+      "error_code": 2050,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "This trace is larger than the scorer can read, so it was not scored.",
+      "user_action": "To score this work, reduce the size of large span inputs or outputs, or split it into smaller traces. If this persists, contact support.",
+      "retriable": false
+    },
+    {
+      "error_code": 2051,
+      "error_type": "data_validation_error",
+      "error_group": "metrics",
+      "severity": "low",
+      "default_message": "This trace has more spans than one trace read returns, so it can't be marked complete.",
+      "user_action": "Split this work into smaller traces. If this persists, contact support.",
+      "retriable": false,
+      "http_status_code": 422
     },
     {
       "error_code": 2500,
@@ -949,6 +1201,696 @@ export const ErrorCatalogTable = () => {
       "http_status_code": 403
     },
     {
+      "error_code": 2537,
+      "error_type": "permission_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The Efficiency section is not available in the individual view.",
+      "user_action": "The Efficiency section is available to people with reports and to organization viewers.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 2538,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Tokenomics design enhancements are not enabled.",
+      "user_action": "No action needed.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2539,
+      "error_type": "permission_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Insights are not available in the individual view.",
+      "user_action": "Insights are available to people with reports and to organization viewers.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 2540,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "A use case with this name already exists.",
+      "user_action": "Choose a different use case name.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2543,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The use case does not exist.",
+      "user_action": "Reload the use case list and select a use case again.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2545,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The organization has the maximum number of use cases.",
+      "user_action": "Delete a use case that you no longer need, then try again.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2546,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The use case has reached its edit limit.",
+      "user_action": "Create a new use case with the current definition.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2547,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "An active directory hierarchy is required before importing generic accounts.",
+      "user_action": "Upload and activate a directory hierarchy, then retry the generic-account import.",
+      "retriable": true,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2548,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "A generic-account snapshot is already active or being imported.",
+      "user_action": "Wait for the current import to finish, then retry with the updated snapshot.",
+      "retriable": true,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2549,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The generic-account CSV failed validation.",
+      "user_action": "Correct the listed CSV errors and upload the file again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2550,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "high",
+      "default_message": "Generic-account import could not be projected and verified.",
+      "user_action": "Retry the import. The previously active snapshot remains in use.",
+      "retriable": true,
+      "http_status_code": 502
+    },
+    {
+      "error_code": 2551,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The generic-account upload must be a supported CSV file.",
+      "user_action": "Upload a .csv file with a filename no longer than 255 characters.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2552,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The generic-account CSV content type is not supported.",
+      "user_action": "Upload the CSV using a supported CSV content type.",
+      "retriable": false,
+      "http_status_code": 415
+    },
+    {
+      "error_code": 2553,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The generic-account file exceeds the maximum allowed size.",
+      "user_action": "Reduce the file size to 25 MiB or less and upload it again.",
+      "retriable": false,
+      "http_status_code": 413
+    },
+    {
+      "error_code": 2554,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Provider pricing schedule has changed. Reload and review your edits.",
+      "user_action": "Reload and review pricing. Contact support if the problem persists.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2555,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Tokenomics ROI catalog is unavailable.",
+      "user_action": "Retry after thirty seconds. If the error persists, contact support.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2556,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Provider pricing action target is not active in this working schedule.",
+      "user_action": "Reload and review pricing. Contact support if the problem persists.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2557,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Replacement pricing is not supported for this provider account.",
+      "user_action": "Reload and review pricing. Contact support if the problem persists.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2558,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Provider pricing metadata reconciliation is incomplete.",
+      "user_action": "Ask your administrator to complete the compatible-writer drain and provider pricing metadata reconciliation before enabling schedules. Reloading and previews cannot repair missing metadata. Contact support if the problem persists.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2559,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Provider pricing retry key was used for a different request.",
+      "user_action": "Reconcile the original request using its original retry key and unchanged payload. Use a new key only for a separately reviewed operation. Contact support if reconciliation fails.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2560,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "CUR connection APIs are not enabled.",
+      "user_action": "Contact an administrator about enabling the feature.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2561,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "CUR connection not found.",
+      "user_action": "Verify the connection identifier and organization.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2562,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "CUR connection conflicts with its current state.",
+      "user_action": "Refresh the connection and retry with its current version.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2563,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Invalid connection cursor.",
+      "user_action": "Restart pagination from the first page.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 2564,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "high",
+      "default_message": "CUR connection configuration is unavailable.",
+      "user_action": "Contact an administrator to check the connection and reader identity.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2565,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "CUR preflight is not implemented.",
+      "user_action": "Wait for preflight support before starting ingestion.",
+      "retriable": false,
+      "http_status_code": 501
+    },
+    {
+      "error_code": 2566,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "high",
+      "default_message": "CUR connection was disabled, but its response is unavailable.",
+      "user_action": "Contact an administrator to check the connection configuration and reader identity.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2570,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Delegation APIs are not enabled.",
+      "user_action": "Contact an administrator about enabling the feature.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2571,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Delegation not found.",
+      "user_action": "Refresh the list. The delegation may have been removed.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2572,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "This endpoint does not accept a delegation proxy context.",
+      "user_action": "Send the request as yourself, without the delegation header.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 2573,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "A pending or active delegation already exists.",
+      "user_action": "Use the existing delegation, or end it before you create a new one.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2574,
+      "error_type": "workflow_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The delegation is no longer in a state that allows this action.",
+      "user_action": "Refresh the delegation and check its current status.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2575,
+      "error_type": "permission_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "You are not an eligible delegation owner.",
+      "user_action": "Only a manager with Tokenomics access can grant or approve a delegation.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 2576,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "One or more selected people cannot be selected.",
+      "user_action": "Remove the listed people and try again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2577,
+      "error_type": "permission_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "This action belongs to the other participant.",
+      "user_action": "Ask the other participant to take this action.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 2578,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "The page cursor is not valid. Start again from the first page.",
+      "user_action": "Reload the list from the first page with the same filters.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2579,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The delegation changed at the same time. Retry the request.",
+      "user_action": "Retry the request.",
+      "retriable": true,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2580,
+      "error_type": "permission_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Use the participant action for your own delegation.",
+      "user_action": "Use the owner or delegate action instead of the admin action.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 2581,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "high",
+      "default_message": "Delegation owner authorization is unavailable.",
+      "user_action": "Retry the operation. If it still fails, ask an administrator to check the identity service.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2582,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Forecast team daily cost requires HR tree reads.",
+      "user_action": "Enable HR tree-table reads and retry the forecast request.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2583,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "high",
+      "default_message": "Forecast team daily cost cannot be calculated for teams with unattributed usage.",
+      "user_action": "Enable generic-account nodes or resolve the unattributed usage, then retry the forecast.",
+      "retriable": false,
+      "http_status_code": 500
+    },
+    {
+      "error_code": 2584,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Finance node not found.",
+      "user_action": "Refresh the Finance hierarchy and choose a visible node.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2585,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Finance publication could not be verified.",
+      "user_action": "Retry the report after published Tokenomics data is available.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2586,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "A required Finance Employee read is disabled.",
+      "user_action": "Ask an administrator to check the Finance Employee reporting configuration.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2587,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Finance tree reads are required for Mission Control.",
+      "user_action": "Enable Finance tree-table reads after verifying their backfill.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2588,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Finance publication changed while reading Mission Control.",
+      "user_action": "Reload Mission Control after the Finance publication completes.",
+      "retriable": true,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2589,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Finance Mission Control exceeds the supported provider-scope limit.",
+      "user_action": "Ask support to review provider connections and the report's supported limit.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2590,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Finance Teams is unavailable because Finance tree reads are disabled.",
+      "user_action": "Ask your administrator to enable Finance tree reads and retry after the configuration is updated.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2591,
+      "error_type": "system_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The ROI rollup slice is unavailable.",
+      "user_action": "Retry the rollup slice with the same attempt and start time.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2592,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Invalid ROI rollup snapshot.",
+      "user_action": "Check the API logs for the invalid rollup snapshot.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2593,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Unclassified finance data is available only at the Finance root.",
+      "user_action": "Select the Finance root or clear include_unclassified.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2594,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Finance reporting exceeds the supported ingestion commit limit.",
+      "user_action": "Select a shorter report period. If it still fails, contact support to review ingestion history.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 2600,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Spend control not found.",
+      "user_action": "Check the spend control key and organization.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2601,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The spend control changed.",
+      "user_action": "Reload the current spend control and reapply the change.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2602,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The spend control node is unavailable or changed.",
+      "user_action": "Choose an existing node from the active hierarchy and retain it across revisions.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2603,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Another spend control reserves this node, metric, and period.",
+      "user_action": "Choose a separate period or archive the existing spend control.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2604,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The spend control schedule cannot produce a valid period.",
+      "user_action": "Check the UTC boundaries and fiscal calendar version.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2605,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Finance spend controls cannot be activated until stable bindings are available.",
+      "user_action": "Save the finance spend control as paused.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2606,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Spend control APIs are not enabled.",
+      "user_action": "Ask your administrator to enable spend controls.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2607,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Retained spend control metrics must keep their logical limit keys.",
+      "user_action": "Reuse the logical limit key for each existing metric. The response detail includes the required key.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2608,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "A spend control schedule cannot change.",
+      "user_action": "Archive the spend control and create a new spend control with the required schedule.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2609,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The requested spend control lifecycle transition is not allowed.",
+      "user_action": "Reload the spend control and choose a valid transition to a different state.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2610,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "An archived spend control cannot be edited.",
+      "user_action": "Resume the spend control before editing it, or create a replacement.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 2611,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Existing spend control rules and notification actions must retain their logical keys.",
+      "user_action": "Reuse rule and action keys for matching definitions in the current configuration.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2612,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Webex notification actions cannot be added or changed yet.",
+      "user_action": "Choose another notification channel or contact an administrator about enabling Webex configuration.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2613,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "The spend control node was not found in the active hierarchy.",
+      "user_action": "Select a node from the active hierarchy and retry.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2614,
+      "error_type": "not_found_error",
+      "error_group": "tokenomics",
+      "severity": "low",
+      "default_message": "Spend control APIs are not enabled.",
+      "user_action": "Ask an administrator to enable the spend control feature.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 2615,
+      "error_type": "data_validation_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Invalid spend control configuration.",
+      "user_action": "Check the scope, control settings, and alert settings.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 2616,
+      "error_type": "configuration_error",
+      "error_group": "tokenomics",
+      "severity": "medium",
+      "default_message": "Spend control configuration is busy. Retry shortly.",
+      "user_action": "Retry after the current configuration or applicability transaction completes.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
       "error_code": 3000,
       "error_type": "configuration_error",
       "error_group": "playground",
@@ -1229,6 +2171,16 @@ export const ErrorCatalogTable = () => {
       "retriable": false
     },
     {
+      "error_code": 3528,
+      "error_type": "data_validation_error",
+      "error_group": "experiment",
+      "severity": "medium",
+      "default_message": "This job cannot be created through POST /jobs.",
+      "user_action": "Create a playground_run job for an experiment or playground run.",
+      "http_status_code": 400,
+      "retriable": false
+    },
+    {
       "error_code": 4000,
       "error_type": "system_error",
       "error_group": "dataset",
@@ -1379,6 +2331,176 @@ export const ErrorCatalogTable = () => {
       "retriable": false
     },
     {
+      "error_code": 4015,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "If-Match is required for draft preview.",
+      "user_action": "Send the selected draft_revision in the If-Match header and retry the preview.",
+      "http_status_code": 428,
+      "retriable": false
+    },
+    {
+      "error_code": 4016,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Draft content is missing, unreadable, or has no usable revision.",
+      "user_action": "Check the selected draft content. Restore missing or unreadable content only if intended, or select another dataset. Use its usable revision in If-Match.",
+      "http_status_code": 412,
+      "retriable": false
+    },
+    {
+      "error_code": 4017,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "The selected draft revision has changed.",
+      "user_action": "Read current_revision from the conflict detail or the dataset content endpoint, review the current content, and retry explicitly.",
+      "http_status_code": 412,
+      "retriable": false
+    },
+    {
+      "error_code": 4018,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "The revision precondition must identify one exact snapshot.",
+      "user_action": "Send one bare revision or strong quoted revision in If-Match. Weak tags, wildcards, and multiple tags cannot select an exact snapshot.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4019,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset mappings name missing or reserved source columns.",
+      "user_action": "Correct the mappings listed in field_errors using available source columns.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4020,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "The dataset preview cursor is invalid for this snapshot.",
+      "user_action": "Restart preview pagination for the same exact dataset reference and mappings, using only server-issued next_cursor values.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4022,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset preview exceeds the response size limit.",
+      "user_action": "Reduce the selected mappings or source-column names and request a new preview.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4023,
+      "error_type": "not_found_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "The selected immutable version or its content is unavailable or unreadable.",
+      "user_action": "Select an available exact dataset version with readable content before requesting a preview. Contact support if the expected version is missing or unreadable.",
+      "http_status_code": 404,
+      "retriable": false
+    },
+    {
+      "error_code": 4024,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset preview pagination is invalid.",
+      "user_action": "Use a limit between 1 and 100, server-issued cursors for semantic preview, and non-negative offsets for legacy preview.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4025,
+      "error_type": "not_found_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset is unavailable in this organization.",
+      "user_action": "Select an available dataset in the current organization and retry the upload.",
+      "http_status_code": 404,
+      "retriable": false
+    },
+    {
+      "error_code": 4026,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset is published and no longer accepts a draft preview precondition.",
+      "user_action": "Reload dataset details. If it is published, preview without If-Match or choose an exact dataset version.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4027,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Generated content request exceeds the encoded request limit.",
+      "user_action": "Send fewer generated rows or smaller values, then retry with a request within the encoded limit.",
+      "http_status_code": 413,
+      "retriable": false
+    },
+    {
+      "error_code": 4028,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset role columns require explicit column mapping before publication.",
+      "user_action": "Apply complete column_mapping with PATCH /datasets/{dataset_id}. Include source columns for input, output, generated_output, or metadata alongside the named role columns, then publish.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 4029,
+      "error_type": "system_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset revision storage is temporarily unavailable.",
+      "user_action": "Wait for storage to recover, then retry revision discovery without changing draft content.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 4030,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset metadata exceeds the revision inspection limit.",
+      "user_action": "Select a dataset with smaller schema metadata, or contact support about the inspection limit. Keep the existing content.",
+      "http_status_code": 413,
+      "retriable": false
+    },
+    {
+      "error_code": 4031,
+      "error_type": "system_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "Dataset version allocation is unavailable.",
+      "user_action": "Preserve the dataset and original request. Contact support with the dataset ID and error code before retrying publication, content edits, or copy. Do not delete reservations or overwrite content to clear this error.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 4032,
+      "error_type": "data_validation_error",
+      "error_group": "dataset",
+      "severity": "medium",
+      "default_message": "A training instruction is unavailable for this evaluator version.",
+      "user_action": "Select another evaluator version with a training instruction, or confirm that the API service runs the expected release. Open a support case with the error code and the evaluator version if the error persists.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
       "error_code": 5000,
       "error_type": "credentials_error",
       "error_group": "signals",
@@ -1404,6 +2526,16 @@ export const ErrorCatalogTable = () => {
       "default_message": "Signals model access failed. The configured LLM provider does not allow the selected model or inference type.",
       "user_action": "Enable the recommended Signals model for this provider or configure an allowed model.",
       "retriable": false
+    },
+    {
+      "error_code": 5003,
+      "error_type": "workflow_error",
+      "error_group": "signals",
+      "severity": "medium",
+      "default_message": "Signals configuration changed while saving.",
+      "user_action": "Refresh the Signals configuration and try again.",
+      "retriable": false,
+      "http_status_code": 409
     },
     {
       "error_code": 7000,
@@ -1552,6 +2684,36 @@ export const ErrorCatalogTable = () => {
       "severity": "medium",
       "default_message": "No testable generic webhook destination is configured.",
       "user_action": "Add a generic webhook destination before running a test, or retest a destination that is in untested state.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 7015,
+      "error_type": "not_found_error",
+      "error_group": "integrations",
+      "severity": "medium",
+      "default_message": "The selected model integration is unavailable to the simulation request.",
+      "user_action": "Select an integration and model available to the requested owner.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 7016,
+      "error_type": "llm_api_error",
+      "error_group": "integrations",
+      "severity": "high",
+      "default_message": "The model returned an invalid simulation reply.",
+      "user_action": "Retry the request. Contact support if the model continues to return invalid replies.",
+      "retriable": true,
+      "http_status_code": 502
+    },
+    {
+      "error_code": 7017,
+      "error_type": "data_validation_error",
+      "error_group": "integrations",
+      "severity": "low",
+      "default_message": "auth_value is required because no single stored secret matches this webhook's URL, auth type, and username.",
+      "user_action": "Enter the token or password again. A stored secret is reused only when exactly one stored webhook has the same URL, auth type, and username.",
       "retriable": false,
       "http_status_code": 422
     },
@@ -1766,6 +2928,96 @@ export const ErrorCatalogTable = () => {
       "http_status_code": 500
     },
     {
+      "error_code": 8012,
+      "error_type": "timeout_error",
+      "error_group": "annotations",
+      "severity": "medium",
+      "default_message": "Some selected records or annotation queue changes are not yet visible.",
+      "user_action": "Retry in a few moments; if it persists, open a support case with the queue ID and the time window.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 8013,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "medium",
+      "default_message": "The first rubric field in a queue must be required.",
+      "user_action": "Set the field to required, or create a required field first.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
+      "error_code": 8014,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "medium",
+      "default_message": "This is the only required rubric field in the queue, so it cannot be set to optional.",
+      "user_action": "Make another rubric field required first, then set this field to optional.",
+      "http_status_code": 409,
+      "retriable": false
+    },
+    {
+      "error_code": 8015,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "medium",
+      "default_message": "This is the only required rubric field in the queue, so it cannot be deleted.",
+      "user_action": "Make another rubric field required first, then delete this field.",
+      "http_status_code": 409,
+      "retriable": false
+    },
+    {
+      "error_code": 8016,
+      "error_type": "timeout_error",
+      "error_group": "annotations",
+      "severity": "medium",
+      "default_message": "The rating change was saved but is not yet visible.",
+      "user_action": "Retry in a few moments; if it persists, open a support case with the record ID and the time window.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 8017,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "medium",
+      "default_message": "This annotation queue has too many record assignments to read at once.",
+      "user_action": "Split the work into smaller annotation queues, or contact support with the queue ID.",
+      "http_status_code": 400,
+      "retriable": false
+    },
+    {
+      "error_code": 8018,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "low",
+      "default_message": "This annotation queue cannot hold more record assignments.",
+      "user_action": "Assign or add fewer records, remove records from the queue, or split the work into smaller annotation queues.",
+      "http_status_code": 400,
+      "retriable": false
+    },
+    {
+      "error_code": 8019,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "low",
+      "default_message": "This annotation queue has too many assignees to filter or sort by status or assignee.",
+      "user_action": "Remove the status or assignee filter or sort, or split the work into smaller annotation queues.",
+      "http_status_code": 400,
+      "retriable": false
+    },
+    {
+      "error_code": 8020,
+      "error_type": "data_validation_error",
+      "error_group": "annotations",
+      "severity": "low",
+      "default_message": "One or more of the selected users cannot be assigned items in this annotation queue.",
+      "user_action": "Choose queue members with the owner or annotator role, or add the users to the queue as annotators first.",
+      "http_status_code": 422,
+      "retriable": false
+    },
+    {
       "error_code": 8500,
       "error_type": "credentials_error",
       "error_group": "authentication",
@@ -1789,10 +3041,10 @@ export const ErrorCatalogTable = () => {
       "error_code": 8502,
       "error_type": "configuration_error",
       "error_group": "authentication",
-      "severity": "high",
+      "severity": "medium",
       "default_message": "SAML is not configured for this environment.",
       "user_action": "Contact your administrator to enable SAML authentication.",
-      "http_status_code": 501,
+      "http_status_code": 400,
       "retriable": false
     },
     {
@@ -1906,16 +3158,6 @@ export const ErrorCatalogTable = () => {
       "retriable": false
     },
     {
-      "error_code": 8514,
-      "error_type": "credentials_error",
-      "error_group": "authentication",
-      "severity": "high",
-      "default_message": "Account locked. Please reset your password.",
-      "user_action": "Reset your password using the \"Forgot password\" link, or contact your administrator.",
-      "http_status_code": 403,
-      "retriable": false
-    },
-    {
       "error_code": 8515,
       "error_type": "configuration_error",
       "error_group": "authentication",
@@ -2012,6 +3254,176 @@ export const ErrorCatalogTable = () => {
       "severity": "medium",
       "default_message": "The capability-based role cannot be granted to, or removed from, an existing user.",
       "user_action": "Provision a new user with the intended role; this role is fixed when the user is created.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8525,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "medium",
+      "default_message": "At least one local admin must remain in the organization.",
+      "user_action": "Assign another local admin in the same organization before removing or demoting this admin.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 8526,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "An invitation is required to use this sign-in provider.",
+      "user_action": "Ask your Galileo administrator to send an invitation.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8527,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "A valid signup invitation is required.",
+      "user_action": "Use your invitation link. If you started signup without an invite, use your verification email.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8528,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "New account creation is disabled for this environment.",
+      "user_action": "Contact your Galileo administrator.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8529,
+      "error_type": "system_error",
+      "error_group": "authentication",
+      "severity": "high",
+      "default_message": "Sign-in is temporarily unavailable.",
+      "user_action": "Retry in a few moments. If it persists, ask your administrator to check the Auth service.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 8530,
+      "error_type": "data_validation_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "This account has been disabled and cannot be invited. Please contact Galileo's support.",
+      "user_action": "Contact Galileo support to re-enable the account, then send the invitation again.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 8531,
+      "error_type": "data_validation_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "A mapping already exists for this organization, provider and claim.",
+      "user_action": "Update the existing mapping or use a different claim.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 8532,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "SSO role mapping requires a natively authenticated system admin.",
+      "user_action": "Sign in as a system admin with native authentication.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8533,
+      "error_type": "not_found_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "SSO role mapping not found.",
+      "user_action": "List the mappings for the provider and check the mapping ID.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 8534,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "Complete the verification and try signing in again.",
+      "user_action": "Complete a new verification on the sign-in page.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8535,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "This action requires an interactive login, not an API key.",
+      "user_action": "Sign in to Galileo and repeat the action without an API key.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 8536,
+      "error_type": "data_validation_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "A user already exists with this email.",
+      "user_action": "Sign in with this email, or reset your password.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 8537,
+      "error_type": "system_error",
+      "error_group": "authentication",
+      "severity": "medium",
+      "default_message": "The user was added, but the invitation email could not be sent.",
+      "user_action": "Ask your administrator to check the mail provider settings, then retry the invitation.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 8538,
+      "error_type": "data_validation_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "This email domain can no longer be used for Galileo accounts.",
+      "user_action": "Ask an administrator to move the account to an active managed email address.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 8539,
+      "error_type": "data_validation_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "This invitation link is no longer valid.",
+      "user_action": "Use the most recent invitation link, or ask your administrator to send a new one.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 8540,
+      "error_type": "data_validation_error",
+      "error_group": "authentication",
+      "severity": "medium",
+      "default_message": "Duplicate organization names found for SSO org-role provisioning.",
+      "user_action": "Ask your administrator to give each organization a unique name and update the SSO role assignments.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 8541,
+      "error_type": "permission_error",
+      "error_group": "authentication",
+      "severity": "low",
+      "default_message": "This action requires a recent login. Sign in again and retry.",
+      "user_action": "Sign out, sign in to Galileo again, and repeat the action.",
       "retriable": false,
       "http_status_code": 403
     },
@@ -2226,6 +3638,36 @@ export const ErrorCatalogTable = () => {
       "http_status_code": 503
     },
     {
+      "error_code": 9501,
+      "error_type": "permission_error",
+      "error_group": "authorization",
+      "severity": "low",
+      "default_message": "API keys cannot choose the value of a new API key.",
+      "user_action": "Omit api_key so the server generates the value, or sign in to create the key.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 9502,
+      "error_type": "data_validation_error",
+      "error_group": "authorization",
+      "severity": "low",
+      "default_message": "An API key created with an API key must expire within the default lifetime and no later than the calling key.",
+      "user_action": "Omit expires_at to get the latest expiry allowed, or set an earlier one.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 9503,
+      "error_type": "permission_error",
+      "error_group": "authorization",
+      "severity": "low",
+      "default_message": "This API key is too many levels below a key created by a user to create another API key.",
+      "user_action": "Sign in, or use a key created by a user, to create the key.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
       "error_code": 10000,
       "error_type": "data_validation_error",
       "error_group": "user_preferences",
@@ -2336,6 +3778,46 @@ export const ErrorCatalogTable = () => {
       "retriable": false
     },
     {
+      "error_code": 10506,
+      "error_type": "data_validation_error",
+      "error_group": "logstream",
+      "severity": "medium",
+      "default_message": "The alert condition uses a field that is not a supported root column.",
+      "user_action": "Use status_code for a root column condition, or use metric/numeric/v2 for a metric such as duration_ns.",
+      "retriable": false,
+      "http_status_code": 400
+    },
+    {
+      "error_code": 10507,
+      "error_type": "data_validation_error",
+      "error_group": "logstream",
+      "severity": "medium",
+      "default_message": "This delete matches more than 5,000 records.",
+      "user_action": "Delete at most 5,000 records per request, for example with a narrower filter or a list of record ids. For one session or trace of more than 5,000 records, first delete its traces or spans in smaller groups, inner spans before their parent. Then delete it.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 10508,
+      "error_type": "timeout_error",
+      "error_group": "logstream",
+      "severity": "medium",
+      "default_message": "This search took too long on this log stream.",
+      "user_action": "Add a time range, or combine the \"contains\" or regex filter with a narrower filter, then try again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 10509,
+      "error_type": "data_validation_error",
+      "error_group": "logstream",
+      "severity": "low",
+      "default_message": "This agent stream is used by a simulation scenario.",
+      "user_action": "Keep the stream while a scenario uses it.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
       "error_code": 11000,
       "error_type": "data_validation_error",
       "error_group": "organization",
@@ -2384,6 +3866,86 @@ export const ErrorCatalogTable = () => {
       "user_action": "Retry the request; the concurrent creation should resolve on the next attempt.",
       "retriable": true,
       "http_status_code": 500
+    },
+    {
+      "error_code": 11005,
+      "error_type": "configuration_error",
+      "error_group": "organization",
+      "severity": "high",
+      "default_message": "Luna tenant lifecycle integration is not configured correctly.",
+      "user_action": "Ask an administrator to enable and configure the dedicated Luna provisioner credentials, database role, and connection.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 11006,
+      "error_type": "system_error",
+      "error_group": "organization",
+      "severity": "high",
+      "default_message": "Luna tenant lifecycle integration is unavailable.",
+      "user_action": "Retry after checking Luna availability. For an action, reuse the same operation ID and unchanged request. If this persists, ask an administrator to verify the database connection and lifecycle contract.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 11007,
+      "error_type": "workflow_error",
+      "error_group": "organization",
+      "severity": "medium",
+      "default_message": "Luna tenant lifecycle state conflicts with this request.",
+      "user_action": "Read or reconcile the tenant status first. For a stale lifecycle generation, read the current lifecycle_generation of each organization in the request, then submit the action again with those values and a new operation ID. A reassignment needs both expected_source_generation and expected_target_generation. For a state or drain conflict, resolve the conflict before submitting a compatible action.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 11008,
+      "error_type": "data_validation_error",
+      "error_group": "organization",
+      "severity": "medium",
+      "default_message": "Luna rejected the tenant lifecycle request.",
+      "user_action": "Correct the tenant lifecycle action parameters and submit the request again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 11009,
+      "error_type": "permission_error",
+      "error_group": "organization",
+      "severity": "high",
+      "default_message": "Luna tenant lifecycle request was not authorized.",
+      "user_action": "Ask an administrator to verify the dedicated provisioner database role and its grants on the tenant lifecycle functions.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 11010,
+      "error_type": "permission_error",
+      "error_group": "organization",
+      "severity": "medium",
+      "default_message": "The default organization cannot be renamed or deleted.",
+      "user_action": "Choose a different organization.",
+      "http_status_code": 403,
+      "retriable": false
+    },
+    {
+      "error_code": 11011,
+      "error_type": "permission_error",
+      "error_group": "organization",
+      "severity": "medium",
+      "default_message": "The metrics export setting can be changed only through organization provisioning in this deployment.",
+      "user_action": "Ask the deployment operator to change it through the provisioning API.",
+      "http_status_code": 403,
+      "retriable": false
+    },
+    {
+      "error_code": 11012,
+      "error_type": "data_validation_error",
+      "error_group": "organization",
+      "severity": "low",
+      "default_message": "Signals export is not available yet.",
+      "user_action": "Set signals to false in the metrics export setting.",
+      "http_status_code": 422,
+      "retriable": false
     },
     {
       "error_code": 12000,
@@ -2509,6 +4071,26 @@ export const ErrorCatalogTable = () => {
       "retriable": false
     },
     {
+      "error_code": 12014,
+      "error_type": "configuration_error",
+      "error_group": "assistant",
+      "severity": "medium",
+      "default_message": "No LLM is configured for Toki.",
+      "user_action": "Select a model from an LLM integration and send the message again.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 12015,
+      "error_type": "data_validation_error",
+      "error_group": "assistant",
+      "severity": "low",
+      "default_message": "This assistant turn requires a model.",
+      "user_action": "Select a model and send the message again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
       "error_code": 12500,
       "error_type": "system_error",
       "error_group": "clickhouse",
@@ -2559,6 +4141,36 @@ export const ErrorCatalogTable = () => {
       "http_status_code": 504
     },
     {
+      "error_code": 12505,
+      "error_type": "system_error",
+      "error_group": "clickhouse",
+      "severity": "high",
+      "default_message": "ClickHouse is overloaded.",
+      "user_action": "Retry after a short wait, or contact support if it persists.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 12506,
+      "error_type": "system_error",
+      "error_group": "clickhouse",
+      "severity": "medium",
+      "default_message": "The ClickHouse result is larger than max_result_bytes.",
+      "user_action": "Narrow the request, for example a shorter time range or a smaller page. If this persists, contact support.",
+      "retriable": false,
+      "http_status_code": 500
+    },
+    {
+      "error_code": 12507,
+      "error_type": "system_error",
+      "error_group": "clickhouse",
+      "severity": "high",
+      "default_message": "ClickHouse ran out of memory for the write.",
+      "user_action": "The write may not have completed. Retry it later, or contact support if it persists.",
+      "retriable": false,
+      "http_status_code": 503
+    },
+    {
       "error_code": 13000,
       "error_type": "system_error",
       "error_group": "agent_observability",
@@ -2607,6 +4219,633 @@ export const ErrorCatalogTable = () => {
       "user_action": "Check the selected projects or log streams and try again.",
       "retriable": false,
       "http_status_code": 404
+    },
+    {
+      "error_code": 13005,
+      "error_type": "not_found_error",
+      "error_group": "agent_observability",
+      "severity": "low",
+      "default_message": "One or more of the requested projects were not found or cannot be searched.",
+      "user_action": "Check the project IDs and that you have full log access to each project.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13006,
+      "error_type": "data_validation_error",
+      "error_group": "agent_observability",
+      "severity": "low",
+      "default_message": "The selected projects and time range cover more log streams than one search supports.",
+      "user_action": "Select fewer projects or a shorter time range.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13007,
+      "error_type": "system_error",
+      "error_group": "agent_observability",
+      "severity": "medium",
+      "default_message": "The log streams of the selected projects could not be resolved.",
+      "user_action": "Retry. If this persists, contact support.",
+      "retriable": true,
+      "http_status_code": 503
+    },
+    {
+      "error_code": 13008,
+      "error_type": "system_error",
+      "error_group": "agent_observability",
+      "severity": "high",
+      "default_message": "The log streams found for the selected projects do not match their project records.",
+      "user_action": "Contact support with the project IDs.",
+      "retriable": false,
+      "http_status_code": 500
+    },
+    {
+      "error_code": 13009,
+      "error_type": "not_found_error",
+      "error_group": "agent_observability",
+      "severity": "low",
+      "default_message": "Organization not found.",
+      "user_action": "Check the org_id and that it matches your authenticated organization.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13010,
+      "error_type": "not_found_error",
+      "error_group": "agent_observability",
+      "severity": "low",
+      "default_message": "Log stream not found.",
+      "user_action": "Check the log stream id or name and that it belongs to the given project.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13011,
+      "error_type": "not_found_error",
+      "error_group": "agent_observability",
+      "severity": "low",
+      "default_message": "No record matched the provided ID.",
+      "user_action": "Check the trace_id/span_id and start_time.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13500,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The brief generation request is invalid.",
+      "user_action": "Fix the fields that the message names, then start the run again.",
+      "retriable": false
+    },
+    {
+      "error_code": 13501,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The scenario is invalid.",
+      "user_action": "Fix the scenario fields that the message names, then start the run again.",
+      "retriable": false
+    },
+    {
+      "error_code": 13502,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The number of briefs must be from 1 to 1000.",
+      "user_action": "Request between 1 and 1000 briefs.",
+      "retriable": false
+    },
+    {
+      "error_code": 13503,
+      "error_type": "configuration_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The chosen model integration is not available to the user who started the run.",
+      "user_action": "Choose an integration that this user can read, or share the integration with them.",
+      "retriable": false
+    },
+    {
+      "error_code": 13505,
+      "error_type": "llm_api_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "No brief was written, because the model's drafts were rejected for every candidate.",
+      "user_action": "Read the run's warnings for the rejection reasons, adjust the scenario or the model, then start the run again.",
+      "retriable": true
+    },
+    {
+      "error_code": 13506,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The run did not finish within its deadline.",
+      "user_action": "Request fewer briefs, or choose a faster model, then start the run again.",
+      "retriable": true
+    },
+    {
+      "error_code": 13507,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The api did not confirm that the briefs were stored in the scenario.",
+      "user_action": "Read the scenario's briefs before you start the run again. A new run adds to the briefs that this run stored.",
+      "retriable": true
+    },
+    {
+      "error_code": 13509,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The api refused to store the briefs in the scenario.",
+      "user_action": "Read the api's answer in the run's error log line, and fix its cause before you start the run again.",
+      "retriable": false
+    },
+    {
+      "error_code": 13510,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "Simulations are not enabled.",
+      "user_action": "Ask your Galileo administrator to enable simulations.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13550,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The actor template was not found in this project.",
+      "user_action": "Check the actor template ID. A custom template is available only in the project that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13551,
+      "error_type": "permission_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "Built-in actor templates are read-only.",
+      "user_action": "Duplicate the built-in template, then change the copy.",
+      "retriable": false,
+      "http_status_code": 403
+    },
+    {
+      "error_code": 13552,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "An actor template with this name already exists in this project.",
+      "user_action": "Choose a different name. The comparison ignores letter case and leading or trailing spaces.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13553,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The actor template is in use by scenarios in this project.",
+      "user_action": "Remove the template from each scenario's actor mix, and archive the current briefs that follow it. Then delete the template again.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13554,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The actor template changed since the version that the update expected.",
+      "user_action": "Read the template again, check the other changes, then retry the update with its current version.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13600,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The scenario was not found in this project.",
+      "user_action": "Check the scenario ID. A scenario is available only in the project that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13601,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "A scenario with this name already exists in this project.",
+      "user_action": "Choose a different name. The comparison ignores letter case and leading or trailing spaces.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13602,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The scenario is in use by simulation runs.",
+      "user_action": "Keep the scenario. A scenario that simulation runs refer to cannot be deleted, because each run links to it.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13603,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The selected integration and model pair is unavailable.",
+      "user_action": "Select an LLM integration available to you and a model it offers. If provider credentials are invalid or expired, refresh them before retrying.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13604,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The scenario name must contain at least one ASCII letter or digit.",
+      "user_action": "Include a letter from A to Z or a digit in the scenario name.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13650,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The goal was not found in this scenario.",
+      "user_action": "Check the scenario ID and the goal ID. Each goal is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13651,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The actor mix entry was not found in this scenario.",
+      "user_action": "Check the scenario ID and the actor mix entry ID. Each actor mix entry is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13652,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The fact was not found in this scenario.",
+      "user_action": "Check the scenario ID and the fact ID. Each fact is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13653,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The simulated tool was not found in this scenario.",
+      "user_action": "Check the scenario ID and the simulated tool ID. Each simulated tool is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13654,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The evaluation item was not found in this scenario.",
+      "user_action": "Check the scenario ID and the evaluation item ID. Each evaluation item is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13655,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The scenario already has the maximum number of parts of this kind.",
+      "user_action": "Delete a part of this kind from the scenario, then add the new one.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13656,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The actor template is already in the scenario's actor mix.",
+      "user_action": "Change the weight of the existing entry instead of adding the template again.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13657,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "A fact with this key already exists in this scenario.",
+      "user_action": "Choose a different key, or change the existing fact. The comparison is case-sensitive.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13658,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "A simulated tool with this name already exists in this scenario.",
+      "user_action": "Choose a different name, or change the existing tool. The comparison is case-sensitive.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13659,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The evaluator is already in the scenario's evaluation items.",
+      "user_action": "Change the existing evaluation item instead of adding the evaluator again.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13660,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The selected actor template is unavailable.",
+      "user_action": "Select a built-in actor template or a custom template from this scenario's project.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13661,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The selected evaluator is unavailable for this project.",
+      "user_action": "Select an available evaluator that you can access and use in this scenario's project.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13662,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The selected evaluator has no grading thresholds.",
+      "user_action": "Configure the evaluator's grading thresholds or select an evaluator with thresholds, then save the evaluation item again.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13700,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The actor brief was not found in this scenario.",
+      "user_action": "Check the scenario ID and the brief ID. Each brief is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13701,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The scenario already has the maximum number of active briefs.",
+      "user_action": "Archive a brief of the scenario, then add the new one.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13703,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The actor template version of the brief is not available in this project.",
+      "user_action": "Choose a built-in template or a template of this project, and one of its versions.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13704,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The actor brief generation was not found in this scenario.",
+      "user_action": "Check the scenario ID and the generation ID. Each generation is available only in the scenario that owns it.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13750,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The scenario snapshot was not found.",
+      "user_action": "Start a new brief generation. It takes a new snapshot of the scenario.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13751,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The scenario snapshot names an actor template that no longer exists.",
+      "user_action": "Start a new brief generation. It takes a new snapshot without the deleted template.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13752,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The brief generation run could not read the scenario snapshot from the api.",
+      "user_action": "Start the run again. If it fails again, read the api's answer in the run's error log line.",
+      "retriable": true
+    },
+    {
+      "error_code": 13753,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The briefs were stored, but the api did not record which scenario snapshot they came from.",
+      "user_action": "Read the scenario's briefs before you start a new run. A new run adds to the briefs that this run stored.",
+      "retriable": false
+    },
+    {
+      "error_code": 13754,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The brief generation run cannot use the api's answer for the scenario snapshot.",
+      "user_action": "Read the run's error log line, and fix its cause before you start the run again.",
+      "retriable": false
+    },
+    {
+      "error_code": 13755,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The run stopped without reporting its result.",
+      "user_action": "Read the scenario's briefs, which keep the briefs that the run stored, then start a new run if you need more.",
+      "retriable": true
+    },
+    {
+      "error_code": 13756,
+      "error_type": "workflow_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "Another task already runs this brief generation.",
+      "user_action": "No action is needed. The first task continues the run, and this task stops.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13757,
+      "error_type": "system_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The api did not record the start of this brief generation.",
+      "user_action": "Start a new brief generation. This run stored no briefs.",
+      "retriable": true
+    },
+    {
+      "error_code": 13800,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The simulation run was not found.",
+      "user_action": "Check the run ID. A run is available only in the project and the scenario that it ran in.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13801,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The scenario has no actor briefs.",
+      "user_action": "Generate or upload actor briefs for the scenario, then start the run again. Archived briefs do not count.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13802,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "Provide only the scenario's Agent Stream as log_stream_id when filtering by simulation run.",
+      "user_action": "Use the scenario's Agent Stream ID and omit experiment_id and metrics_testing_id.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13803,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "This simulation run has too many sessions to show its records.",
+      "user_action": "Open the scenario's Agent Stream to browse its records.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13850,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The actor brief is not part of this simulation run.",
+      "user_action": "Choose a brief that the scenario had when the run started. A session can play only a brief of its run.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13851,
+      "error_type": "not_found_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The simulation session was not found in this run.",
+      "user_action": "Check the session ID. A session is available only in the run that it belongs to.",
+      "retriable": false,
+      "http_status_code": 404
+    },
+    {
+      "error_code": 13852,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The simulation run has ended.",
+      "user_action": "Start a new simulation run, then start its sessions.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13853,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The simulation run has no actor briefs.",
+      "user_action": "Add actor briefs to the scenario, then start a new simulation run. A run plays only the briefs that the scenario had when it started.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13854,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The simulation run has ended, so its sessions take no new messages.",
+      "user_action": "Start a new simulation run, then start its sessions.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 13855,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "medium",
+      "default_message": "The tool has a JSON Schema that the simulation cannot use.",
+      "user_action": "Fix the tool's arguments_schema or response_format in the scenario, then start a new simulation run. A run uses the tools that the scenario had when it started.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13856,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The tool call arguments contain NaN, Infinity or an unpaired UTF-16 surrogate, which JSON cannot carry.",
+      "user_action": "Replace each NaN or Infinity in the tool call arguments with a finite number, a string or null. Send text as valid Unicode, without a lone half of a surrogate pair, which a string cut inside an emoji can leave.",
+      "retriable": false,
+      "http_status_code": 422
+    },
+    {
+      "error_code": 13857,
+      "error_type": "data_validation_error",
+      "error_group": "simulations",
+      "severity": "low",
+      "default_message": "The simulation session has ended.",
+      "user_action": "Start a new session of the run. If the run has ended too, start a new simulation run.",
+      "retriable": false,
+      "http_status_code": 409
+    },
+    {
+      "error_code": 14000,
+      "error_type": "data_validation_error",
+      "error_group": "wizard",
+      "severity": "medium",
+      "default_message": "The input is too long to calculate this metric. Shorten the input and try again.",
+      "user_action": "Shorten the conversation, tool definitions, or response used by the metric, then recompute it.",
+      "retriable": false,
+      "http_status_code": 400
     }
   ];
   // END GENERATED ERRORS
