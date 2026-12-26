@@ -6,7 +6,7 @@
 # Each error entry includes error codes, messages, user actions, and metadata
 # used for classification, documentation, and customer-facing error display.
 #
-# Error Code Ranges (see ERROR_CODE_RANGES.md for details):
+# Error Code Ranges (ERROR_CODE_RANGES in models/constants.py holds the source of truth):
 #   - 1000-1999: Shared & customer-facing errors (used across all features)
 #   - 2000-2499: Metrics-specific errors
 #   - 2500-2999: Tokenomics errors
@@ -27,6 +27,8 @@
 #   - 12000-12499: AI Assistant errors
 #   - 12500-12999: ClickHouse errors (data-service's analytical store)
 #   - 13000-13499: Agent Observability errors
+#   - 13500-13999: Simulation errors
+#   - 14000-14499: Wizard errors
 #
 # Schema: See ErrorCatalogEntry model in orbit/libs/python/error_management/models/
 #
@@ -332,15 +334,16 @@
     - "invalid role"
   telemetry_tags: ["collaboration", "validation"]
 
-# SSRF: URL host resolves to a disallowed internal address
+# SSRF: outbound request to an internal, blocked or unresolvable host refused
 - error_code: 1018
   error_type: data_validation_error
   error_group: shared
   severity: high
-  default_message: The URL resolves to a disallowed internal address.
-  user_action: Use a publicly routable URL or update the GALILEO_SSRF_BLOCKED_IP_RANGES setting.
+  default_message: Outbound requests to this host are not allowed.
+  user_action: Use a publicly resolvable URL. To reach a private endpoint, ask your operator to add it to the SSRF allowlist.
   http_status_code: 422
   retriable: false
+  exception_class: libs.python.egress_guard.check.EgressBlockedError
   telemetry_tags: ["ssrf", "url_validation"]
 
 # SSRF: URL host could not be resolved
@@ -366,7 +369,8 @@
 
 # Could not publish a task to the broker (RabbitMQ) because it is unreachable or
 # applying flow control, so the bounded publish timed out. Used by any service
-# that enqueues background work.
+# that enqueues background work. A metric recompute also returns it, with Retry-After,
+# when the Kafka broker does not confirm a metric trigger.
 - error_code: 1021
   error_type: system_error
   error_group: shared
@@ -467,6 +471,67 @@
   message_patterns:
     - "judge model's response was cut off"
   telemetry_tags: ["parsing", "truncation"]
+
+# A filter or sort in a list, search or count request that the query builder cannot apply: an unknown
+# column, a value of the wrong type for its operator, or a filter type that does not match the column.
+# Raised explicitly by libs/python/utils/log_records, so data-service callers get a 4xx with the reason.
+- error_code: 1029
+  error_type: data_validation_error
+  error_group: shared
+  severity: low
+  default_message: A filter or sort in this request is not valid.
+  user_action: Check the filter and sort names, operators and values in the request, then try again.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["shared", "validation", "filter"]
+
+# Run name already exists within its project and task type
+- error_code: 1030
+  error_type: data_validation_error
+  error_group: shared
+  severity: medium
+  default_message: A run with this name and task type already exists in this project.
+  user_action: Please use another run name.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["run", "conflict"]
+
+# An api pod could not sync the feature flags or the cache configuration from S3, and keeps serving
+# its local copy. The internal sync routes return it, so the caller does not read a failure as success.
+- error_code: 1031
+  error_type: system_error
+  error_group: shared
+  severity: medium
+  default_message: The configuration sync from S3 failed. The service keeps serving its local copy.
+  user_action: Check the feature-flag reader credentials and the cluster's access to S3.
+  retriable: true
+  http_status_code: 503
+  telemetry_tags: ["feature_flags", "s3", "sync"]
+# Kafka did not take or acknowledge every record of a write and a retry can succeed
+# (PublishUnavailableError). Part of the batch may already be stored, so a retry needs stable ids.
+# data-service, api and ingest-service return it as 503 with Retry-After.
+- error_code: 1032
+  error_type: system_error
+  error_group: shared
+  severity: high
+  default_message: The streaming pipeline is temporarily unavailable, so the write could not be confirmed. Some records may already be stored.
+  user_action: Retry the same request after the Retry-After delay, with the same record ids and created_at values; if it persists, contact support.
+  retriable: true
+  http_status_code: 503
+  telemetry_tags: ["kafka", "publish"]
+
+# A scorer settings change was saved, but its recompute was not queued: Kafka did not confirm
+# the metric triggers, or the Celery publish gave up. Not retriable: the same request again
+# finds nothing to recompute. A recompute request that is not queued returns 1021.
+- error_code: 1034
+  error_type: system_error
+  error_group: shared
+  severity: high
+  default_message: The scorer settings were saved, but the metric computation could not be queued.
+  user_action: Do not save the same settings again. Request a metric recompute of the run for the changed scorers.
+  retriable: false
+  http_status_code: 503
+  telemetry_tags: ["queue", "publish", "scorer_settings"]
 
 # Generic forbidden: a feature gate (metrics RBAC off, audit log reads disabled) or a credential
 # that cannot authorize the operation (project-scoped API key on an org-scoped internal authz check)
@@ -693,8 +758,8 @@
   error_type: data_validation_error
   error_group: metrics
   severity: medium
-  default_message: Cannot recompute metrics because the number of matching steps exceeds the allowed limit.
-  user_action: Refine your filters to reduce the number of steps before recomputing metrics.
+  default_message: Cannot recompute metrics because the number of matching traces exceeds the allowed limit.
+  user_action: Refine your filters to reduce the number of traces before recomputing metrics.
   http_status_code: 422
   retriable: false
   telemetry_tags: ["metrics", "recompute", "limit"]
@@ -876,6 +941,261 @@
   user_action: Save the metric's code again to create a new version. If the metric is synced from another cluster, or this persists, contact support.
   retriable: false
   telemetry_tags: ["metrics", "code_scorer", "code_digest"]
+
+# Metrics-specific: on its last attempt, the session trigger read the session's own row but none
+# of its traces. Scoring it would hand the session judge an empty session, so its session-native
+# metrics are marked not_computed with this code instead of staying pending.
+- error_code: 2031
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: Session-level metrics were not computed because this session's traces could not be read when it was scored.
+  user_action: Recompute this session's metrics. If this persists, contact support.
+  retriable: true
+  telemetry_tags: ["metrics", "session", "no_traces"]
+
+# Metrics-specific: a code metric version has no stored SHA-256 of its uploaded code
+# (scorer_versions.code_sha256 is NULL), or a run names a saved version without carrying its row.
+# A version has no digest when it was saved before digests were recorded. A synced version with
+# no digest keeps none while code_metric_package_policy is off. The remote executor runs code
+# only against that upload-time hash, so the runner refuses the version before any of its code is
+# sent. A local run of the version is not refused.
+- error_code: 2032
+  error_type: workflow_error
+  error_group: metrics
+  severity: high
+  default_message: This metric version has no record of the code uploaded for it, so it was not run.
+  user_action: Save the metric's code again to create a new version, and select it in any run whose metric settings pin the old version. If the metric is synced from another cluster, or this persists, contact support.
+  retriable: false
+  telemetry_tags: ["metrics", "code_scorer", "code_digest"]
+
+# Metrics-specific: the span sits under an llm or control span. Scoring treats those as leaf spans.
+# So the scorer job leaves the span and its subtree out of the scored tree. It marks each of them
+# not_applicable with this code. The rest of the trace is scored as usual.
+- error_code: 2033
+  error_type: not_applicable_reason
+  error_group: metrics
+  severity: low
+  default_message: We do not support scoring for spans under an llm or control span.
+  user_action: The rest of the trace is scored as usual. No action needed.
+  retriable: false
+  telemetry_tags: ["metrics", "structural", "child_of_leaf_span"]
+
+# Metrics-specific: with the code_metric_package_policy flag on, api refused to turn on a code
+# metric. The version that would run was saved before package checks, has no stored hashed
+# lockfile, or pins a package version that the current package policy blocks. The detail holds one
+# line per refused metric, joined with "\n". A block line names the first blocked package version
+# and its reason. A client that shows each metric's error (SAO-19725) splits the detail on "\n".
+- error_code: 2034
+  error_type: workflow_error
+  error_group: metrics
+  severity: medium
+  default_message: This code metric cannot be turned on because of the package policy.
+  user_action: Save the metric again so that its packages are checked. If the message names a blocked package version, declare an allowed version, or wait until the policy allows one. If the message says a package is not on the allowed package list, remove that dependency, or ask your administrator to allow the package.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "code_scorer", "package_policy"]
+
+# Metrics-specific: with the code_metric_package_policy flag on, runners refused to run a saved code
+# metric version before any of its code was sent. The version has no stored code digest, was saved
+# before package checks, has no stored hashed lockfile, or pins a package version that the current
+# package policy blocks. A block message names the first blocked package version and its reason.
+# Each message already says what to do, and display appends user_action, so user_action adds only
+# the pinned-version step and the escalation. A block of a standard-environment pin shows a platform
+# text that does not say to save, so the pinned-version step is conditional.
+- error_code: 2035
+  error_type: workflow_error
+  error_group: metrics
+  severity: medium
+  default_message: This code metric cannot run because of the package policy.
+  user_action: When the message says to save the metric, saving creates a new version, so select it in any run whose metric settings pin the old version, and make it the default if the metric has an explicit default version. If the metric is synced from another cluster, or this persists, contact support.
+  retriable: false
+  telemetry_tags: ["metrics", "code_scorer", "package_policy"]
+
+# Metrics-specific: the trace has more records than the trace scoring read returns per trace.
+- error_code: 2036
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: This trace has more spans than the scorer can read, so it was not scored.
+  user_action: To score this work, split it into smaller traces. If this persists, contact support.
+  retriable: false
+  telemetry_tags: ["metrics", "oversized_trace"]
+
+- error_code: 2037
+  error_type: configuration_error
+  error_group: metrics
+  severity: low
+  default_message: The organization has insufficient Luna decision model input tokens for this evaluation.
+  user_action: Check the organization's remaining Luna allowance for more details.
+  http_status_code: 402
+  retriable: false
+  telemetry_tags: ["metrics", "luna", "allowance"]
+
+- error_code: 2038
+  error_type: system_error
+  error_group: metrics
+  severity: medium
+  default_message: The Luna input-token allowance could not be verified.
+  user_action: Retry the evaluation later. Contact support if the problem persists.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["metrics", "luna", "allowance"]
+
+# Metrics-specific: an org or project evaluator cost cap is reached. LLM judges, decision models and
+# Agent Control evaluators are not called until the period resets. The runtime message names the scope
+# and the reset date, and display appends user_action, so user_action adds only the recompute step.
+
+# Metrics-specific: the session is larger than the session scoring read returns.
+- error_code: 2039
+  error_type: workflow_error
+  error_group: metrics
+  severity: low
+  default_message: This metric was not computed because an evaluator budget for this month is used up.
+  user_action: Metrics skipped while the budget is used up are not computed later on their own. After the budget resets or the cap is raised, recompute them.
+  retriable: false
+  telemetry_tags: ["metrics", "evaluator_cost", "cap"]
+
+# Metrics-specific: the session is larger than the session scoring read returns.
+- error_code: 2040
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: This session is larger than the scorer can read, so its session metrics were not computed.
+  user_action: To score this work, split it into smaller sessions. If this persists, contact support.
+  retriable: false
+  telemetry_tags: ["metrics", "oversized_session"]
+
+# Metrics-specific: a saved scorer version has no prompt to preview.
+- error_code: 2041
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The selected evaluator version does not have a saved prompt to preview.
+  user_action: Save a new evaluator version before previewing its prompt.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["metrics", "prompt_preview"]
+
+# Metrics-specific: a saved scorer prompt could not be loaded for prompt preview.
+- error_code: 2042
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The saved evaluator prompt could not be loaded for preview.
+  user_action: Save a new evaluator version and try again. Contact support if the problem persists.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "prompt_preview"]
+
+# Metrics-specific: the selected record is not available in the requested run.
+- error_code: 2043
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The selected record could not be found in this run for prompt preview.
+  user_action: Select a record from the requested run and try again.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["metrics", "prompt_preview"]
+
+# Metrics-specific: an incomplete record tree cannot produce a faithful prompt preview.
+- error_code: 2044
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The selected record is structurally incomplete and cannot be previewed yet.
+  user_action: Wait for the record's spans to arrive, then try the prompt preview again.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "prompt_preview", "structural"]
+
+# The evaluator_cost_caps flag is off, so every evaluator cost cap and alert endpoint reads as not found.
+- error_code: 2045
+  error_type: not_found_error
+  error_group: metrics
+  severity: low
+  default_message: Evaluator cost caps are not enabled.
+  user_action: Ask your Galileo administrator to enable evaluator cost caps.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["metrics", "evaluator_cost"]
+
+# A project's evaluator cost cap is above the organization's enforced cap.
+- error_code: 2046
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The project cap is above the organization cap.
+  user_action: Set a project cap at or below the organization cap.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "evaluator_cost", "cap"]
+
+# A cap update sent an id that is not the current cap of this organization or project.
+- error_code: 2047
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The cap id does not belong to this organization or project.
+  user_action: Leave out the id to create a new cap, or send the id of the current cap.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "evaluator_cost", "cap"]
+
+# An organization or a project already has the maximum number of evaluator cost alerts.
+- error_code: 2048
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: This organization or project already has the maximum number of evaluator cost alerts.
+  user_action: Delete an alert that you no longer need, then try again.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["metrics", "evaluator_cost", "alerts"]
+
+# Grouped custom metrics from several record levels returned a repeated (time, group) key, so the
+# levels cannot be merged without repeating metric values.
+- error_code: 2049
+  error_type: system_error
+  error_group: metrics
+  severity: high
+  default_message: Grouped metrics from different record levels could not be combined.
+  user_action: Retry after the deployment finishes rolling out. If it persists, contact support.
+  http_status_code: 500
+  retriable: true
+  telemetry_tags: ["metrics", "aggregation", "group_by"]
+
+# Metrics-specific: one trace's records are larger than the trace scoring read's result limit.
+- error_code: 2050
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: This trace is larger than the scorer can read, so it was not scored.
+  user_action: To score this work, reduce the size of large span inputs or outputs, or split it into smaller traces. If this persists, contact support.
+  retriable: false
+  telemetry_tags: ["metrics", "trace_result_too_large"]
+
+- error_code: 2051
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: This trace has more spans than one trace read returns, so it can't be marked complete.
+  user_action: Split this work into smaller traces. If this persists, contact support.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "oversized_trace"]
+
+# Metrics-specific: an evaluator prompt template breaks the placeholder rules, so it is not filled in.
+- error_code: 2053
+  error_type: data_validation_error
+  error_group: metrics
+  severity: low
+  default_message: The evaluator prompt template is not supported, so it was not filled in.
+  user_action: Use only supported placeholder names such as {query} and {response}, at most 5 placeholders, at most 100,000 characters, and no format specs, conversions or attribute access. Then save a new evaluator version.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["metrics", "prompt_template"]
 
 # =============================================================================
 # SECTION 2.5: TOKENOMICS ERRORS (2500-2999)
@@ -1287,7 +1607,725 @@
   retriable: false
   telemetry_tags: ["tokenomics", "wc", "visibility"]
 
+# The Efficiency section was requested in the individual view (see TokenomicsService.get_v1_efficiency)
+- error_code: 2537
+  error_type: permission_error
+  error_group: tokenomics
+  severity: low
+  default_message: The Efficiency section is not available in the individual view.
+  user_action: The Efficiency section is available to people with reports and to organization viewers.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["tokenomics", "access", "efficiency"]
+
+# The Insights section was requested in the individual view (see TokenomicsAccessService.raise_if_insights_view_refused)
+- error_code: 2539
+  error_type: permission_error
+  error_group: tokenomics
+  severity: low
+  default_message: Insights are not available in the individual view.
+  user_action: Insights are available to people with reports and to organization viewers.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["tokenomics", "access", "insights"]
+
+# The Insights endpoint is protected by the Tokenomics design enhancements flag.
+- error_code: 2538
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: Tokenomics design enhancements are not enabled.
+  user_action: No action needed.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "design_enhancements", "feature_flag"]
+
+# GenAI Lens: a live lens name is unique within an organization, ignoring case.
+- error_code: 2540
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: A use case with this name already exists.
+  user_action: Choose a different use case name.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "genai_lens"]
+
+# GenAI Lens: the lens is missing, soft-deleted or in another organization.
+- error_code: 2543
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: The use case does not exist.
+  user_action: Reload the use case list and select a use case again.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "genai_lens"]
+
+# GenAI Lens: the organization already has the maximum number of live lenses.
+- error_code: 2545
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The organization has the maximum number of use cases.
+  user_action: Delete a use case that you no longer need, then try again.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "genai_lens"]
+
+# GenAI Lens: the lens has been saved the maximum number of times.
+- error_code: 2546
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The use case has reached its edit limit.
+  user_action: Create a new use case with the current definition.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "genai_lens"]
+
+# Catalog dependency failures and the handler deadline return no fabricated choices.
+- error_code: 2555
+  error_type: system_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Tokenomics ROI catalog is unavailable.
+  user_action: Retry after thirty seconds. If the error persists, contact support.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["tokenomics", "genai_lens", "catalog"]
+
+# Generic-account import requires an active directory generation for owner resolution
+- error_code: 2547
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: An active directory hierarchy is required before importing generic accounts.
+  user_action: Upload and activate a directory hierarchy, then retry the generic-account import.
+  http_status_code: 409
+  retriable: true
+  telemetry_tags: ["tokenomics", "generic_accounts", "directory_generation"]
+
+# Another generic-account snapshot is active or currently being imported
+- error_code: 2548
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: A generic-account snapshot is already active or being imported.
+  user_action: Wait for the current import to finish, then retry with the updated snapshot.
+  http_status_code: 409
+  retriable: true
+  telemetry_tags: ["tokenomics", "generic_accounts", "import", "conflict"]
+
+# Generic-account CSV validation failed; structured row and column errors are returned in detail
+- error_code: 2549
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The generic-account CSV failed validation.
+  user_action: Correct the listed CSV errors and upload the file again.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "generic_accounts", "import", "validation"]
+
+# The snapshot could not be completely projected and verified in ClickHouse
+- error_code: 2550
+  error_type: system_error
+  error_group: tokenomics
+  severity: high
+  default_message: Generic-account import could not be projected and verified.
+  user_action: Retry the import. The previously active snapshot remains in use.
+  http_status_code: 502
+  retriable: true
+  blocking: true
+  telemetry_tags: ["tokenomics", "generic_accounts", "projection"]
+
+# Generic-account upload filename is missing, too long, or not a CSV filename
+- error_code: 2551
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The generic-account upload must be a supported CSV file.
+  user_action: Upload a .csv file with a filename no longer than 255 characters.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "generic_accounts", "import", "filename"]
+
+# Generic-account upload content type is unsupported
+- error_code: 2552
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The generic-account CSV content type is not supported.
+  user_action: Upload the CSV using a supported CSV content type.
+  http_status_code: 415
+  retriable: false
+  telemetry_tags: ["tokenomics", "generic_accounts", "import", "content_type"]
+
+# Generic-account upload exceeds the configured file size limit
+- error_code: 2553
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The generic-account file exceeds the maximum allowed size.
+  user_action: Reduce the file size to 25 MiB or less and upload it again.
+  http_status_code: 413
+  retriable: false
+  telemetry_tags: ["tokenomics", "generic_accounts", "import", "file_size"]
+
+# Provider pricing schedule replacement and reconciliation.
+- error_code: 2554
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: Provider pricing schedule has changed. Reload and review your edits.
+  user_action: Reload and review pricing. Contact support if the problem persists.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "provider_pricing"]
+
+- error_code: 2556
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: Provider pricing action target is not active in this working schedule.
+  user_action: Reload and review pricing. Contact support if the problem persists.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "provider_pricing"]
+
+- error_code: 2557
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: Replacement pricing is not supported for this provider account.
+  user_action: Reload and review pricing. Contact support if the problem persists.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "provider_pricing"]
+
+- error_code: 2558
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: low
+  default_message: Provider pricing metadata reconciliation is incomplete.
+  user_action: Ask your administrator to complete the compatible-writer drain and provider pricing metadata reconciliation before enabling schedules. Reloading and previews cannot repair missing metadata. Contact support if the problem persists.
+  http_status_code: 503
+  retriable: false
+  telemetry_tags: ["tokenomics", "provider_pricing"]
+
+
+- error_code: 2559
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: Provider pricing retry key was used for a different request.
+  user_action: Reconcile the original request using its original retry key and unchanged payload. Use a new key only for a separately reviewed operation. Contact support if reconciliation fails.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "provider_pricing"]
+
+- error_code: 2600
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Spend control not found.
+  user_action: Check the spend control key and organization.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2601
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The spend control changed.
+  user_action: Reload the current spend control and reapply the change.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2602
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The spend control node is unavailable or changed.
+  user_action: Choose an existing node from the active hierarchy and retain it across revisions.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2603
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Another spend control reserves this node, metric, and period.
+  user_action: Choose a separate period or archive the existing spend control.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2604
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The spend control schedule cannot produce a valid period.
+  user_action: Check the UTC boundaries and fiscal calendar version.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2605
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Finance spend controls cannot be activated until stable bindings are available.
+  user_action: Save the finance spend control as paused.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2606
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Spend control APIs are not enabled.
+  user_action: Ask your administrator to enable spend controls.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2607
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Retained spend control metrics must keep their logical limit keys.
+  user_action: Reuse the logical limit key for each existing metric. The response detail includes the required key.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2608
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: A spend control schedule cannot change.
+  user_action: Archive the spend control and create a new spend control with the required schedule.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2609
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The requested spend control lifecycle transition is not allowed.
+  user_action: Reload the spend control and choose a valid transition to a different state.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2610
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: An archived spend control cannot be edited.
+  user_action: Resume the spend control before editing it, or create a replacement.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2611
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Existing spend control rules and notification actions must retain their logical keys.
+  user_action: Reuse rule and action keys for matching definitions in the current configuration.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2612
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Webex notification actions cannot be added or changed yet.
+  user_action: Choose another notification channel or contact an administrator about enabling Webex configuration.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls", "feature_gate"]
+
+- error_code: 2613
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The spend control node was not found in the active hierarchy.
+  user_action: Select a node from the active hierarchy and retry.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2614
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: Spend control APIs are not enabled.
+  user_action: Ask an administrator to enable the spend control feature.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls", "feature_gate"]
+
+- error_code: 2615
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Invalid spend control configuration.
+  user_action: Check the scope, control settings, and alert settings.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
+- error_code: 2616
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Spend control configuration is busy. Retry shortly.
+  user_action: Retry after the current configuration or applicability transaction completes.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["tokenomics", "spend_controls"]
+
 # =============================================================================
+# CUR billing connection errors
+- error_code: 2560
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: CUR connection APIs are not enabled.
+  user_action: Contact an administrator about enabling the feature.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "feature_gate"]
+
+- error_code: 2561
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: CUR connection not found.
+  user_action: Verify the connection identifier and organization.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "not_found"]
+
+- error_code: 2562
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: CUR connection conflicts with its current state.
+  user_action: Refresh the connection and retry with its current version.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "conflict"]
+
+- error_code: 2563
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: Invalid connection cursor.
+  user_action: Restart pagination from the first page.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "pagination"]
+
+- error_code: 2564
+  error_type: system_error
+  error_group: tokenomics
+  severity: high
+  default_message: CUR connection configuration is unavailable.
+  user_action: Contact an administrator to check the connection and reader identity.
+  http_status_code: 503
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "configuration"]
+
+- error_code: 2565
+  error_type: system_error
+  error_group: tokenomics
+  severity: low
+  default_message: CUR preflight is not implemented.
+  user_action: Wait for preflight support before starting ingestion.
+  http_status_code: 501
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "preflight"]
+
+- error_code: 2566
+  error_type: system_error
+  error_group: tokenomics
+  severity: high
+  default_message: CUR connection was disabled, but its response is unavailable.
+  user_action: Contact an administrator to check the connection configuration and reader identity.
+  http_status_code: 503
+  retriable: false
+  telemetry_tags: ["tokenomics", "bedrock_cur", "disable"]
+
+# HR delegation management errors
+- error_code: 2570
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: Delegation APIs are not enabled.
+  user_action: Contact an administrator about enabling the feature.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "feature_gate"]
+- error_code: 2571
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: Delegation not found.
+  user_action: Refresh the list. The delegation may have been removed.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "not_found"]
+- error_code: 2572
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: This endpoint does not accept a delegation proxy context.
+  user_action: Send the request as yourself, without the delegation header.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "proxy_context"]
+- error_code: 2573
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: A pending or active delegation already exists.
+  user_action: Use the existing delegation, or end it before you create a new one.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "live_conflict"]
+- error_code: 2574
+  error_type: workflow_error
+  error_group: tokenomics
+  severity: low
+  default_message: The delegation is no longer in a state that allows this action.
+  user_action: Refresh the delegation and check its current status.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "state_conflict"]
+- error_code: 2575
+  error_type: permission_error
+  error_group: tokenomics
+  severity: low
+  default_message: You are not an eligible delegation owner.
+  user_action: Only a manager with Tokenomics access can grant or approve a delegation.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "owner_eligibility"]
+- error_code: 2576
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: One or more selected people cannot be selected.
+  user_action: Remove the listed people and try again.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "selection"]
+- error_code: 2577
+  error_type: permission_error
+  error_group: tokenomics
+  severity: low
+  default_message: This action belongs to the other participant.
+  user_action: Ask the other participant to take this action.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "participant"]
+- error_code: 2578
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: The page cursor is not valid. Start again from the first page.
+  user_action: Reload the list from the first page with the same filters.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "cursor"]
+- error_code: 2579
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The delegation changed at the same time. Retry the request.
+  user_action: Retry the request.
+  http_status_code: 409
+  retriable: true
+  telemetry_tags: ["tokenomics", "delegation", "concurrency"]
+- error_code: 2580
+  error_type: permission_error
+  error_group: tokenomics
+  severity: low
+  default_message: Use the participant action for your own delegation.
+  user_action: Use the owner or delegate action instead of the admin action.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["tokenomics", "delegation", "admin_participant"]
+
+- error_code: 2581
+  error_type: system_error
+  error_group: tokenomics
+  severity: high
+  default_message: Delegation owner authorization is unavailable.
+  user_action: Retry the operation. If it still fails, ask an administrator to check the identity service.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["tokenomics", "delegation", "authorization"]
+
+# The batched forecast endpoint requires HR tree reads to resolve team scopes
+- error_code: 2582
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Forecast team daily cost requires HR tree reads.
+  user_action: Enable HR tree-table reads and retry the forecast request.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "forecast", "team_daily_cost", "tree_tables"]
+
+# Selected forecast teams contain unattributed facts that cannot be assigned to a team row
+- error_code: 2583
+  error_type: system_error
+  error_group: tokenomics
+  severity: high
+  default_message: Forecast team daily cost cannot be calculated for teams with unattributed usage.
+  user_action: Enable generic-account nodes or resolve the unattributed usage, then retry the forecast.
+  http_status_code: 500
+  retriable: false
+  telemetry_tags: ["tokenomics", "forecast", "team_daily_cost", "unattributed"]
+
+# The selected node is absent from the caller's visible Finance hierarchy.
+- error_code: 2584
+  error_type: not_found_error
+  error_group: tokenomics
+  severity: low
+  default_message: Finance node not found.
+  user_action: Refresh the Finance hierarchy and choose a visible node.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["tokenomics", "finance", "node", "not_found"]
+
+# A Finance report could not verify published facts and projection state.
+- error_code: 2585
+  error_type: system_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Finance publication could not be verified.
+  user_action: Retry the report after published Tokenomics data is available.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["tokenomics", "finance", "publication"]
+
+- error_code: 2586
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: A required Finance Employee read is disabled.
+  user_action: Ask an administrator to check the Finance Employee reporting configuration.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "finance", "employee", "configuration"]
+
+- error_code: 2587
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Finance tree reads are required for Mission Control.
+  user_action: Enable Finance tree-table reads after verifying their backfill.
+  http_status_code: 503
+  retriable: false
+  telemetry_tags: ["tokenomics", "finance", "mission_control"]
+
+- error_code: 2588
+  error_type: system_error
+  error_group: tokenomics
+  severity: low
+  default_message: Finance publication changed while reading Mission Control.
+  user_action: Reload Mission Control after the Finance publication completes.
+  http_status_code: 409
+  retriable: true
+  telemetry_tags: ["tokenomics", "finance", "publication"]
+
+- error_code: 2589
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Finance Mission Control exceeds the supported provider-scope limit.
+  user_action: Ask support to review provider connections and the report's supported limit.
+  http_status_code: 503
+  retriable: false
+  telemetry_tags: ["tokenomics", "finance", "mission_control", "scope_limit"]
+
+# Finance Teams requires the classified tree facts path.
+- error_code: 2590
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Finance Teams is unavailable because Finance tree reads are disabled.
+  user_action: Ask your administrator to enable Finance tree reads and retry after the configuration is updated.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["tokenomics", "finance", "teams", "tree_reads"]
+
+# A ROI rollup slice could not be read; the runner retries it.
+- error_code: 2591
+  error_type: system_error
+  error_group: tokenomics
+  severity: medium
+  default_message: The ROI rollup slice is unavailable.
+  user_action: Retry the rollup slice with the same attempt and start time.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["tokenomics", "roi", "rollup"]
+
+# A ROI rollup snapshot failed validation when committed.
+- error_code: 2592
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Invalid ROI rollup snapshot.
+  user_action: Check the API logs for the invalid rollup snapshot.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "roi", "rollup"]
+
+- error_code: 2593
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: low
+  default_message: Unclassified finance data is available only at the Finance root.
+  user_action: Select the Finance root or clear include_unclassified.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["tokenomics", "finance", "unclassified", "validation"]
+
+- error_code: 2594
+  error_type: configuration_error
+  error_group: tokenomics
+  severity: medium
+  default_message: Finance reporting exceeds the supported ingestion commit limit.
+  user_action: Select a shorter report period. If it still fails, contact support to review ingestion history.
+  http_status_code: 503
+  retriable: false
+  telemetry_tags: ["tokenomics", "finance", "mission_control", "evidence_limit"]
+
+# A cost run was refused because a newer overlapping run owns days of its window.
+- error_code: 2595
+  error_type: data_validation_error
+  error_group: tokenomics
+  severity: medium
+  default_message: A newer overlapping cost run owns days of this window.
+  user_action: Resolve the held run as the provider commit runbook describes, then start a new provider job for the window.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["tokenomics", "ingestion", "commit", "conflict"]
+
 # SECTION 3: PLAYGROUND & EXPERIMENTS ERRORS (3000-3999)
 # =============================================================================
 #
@@ -1652,6 +2690,19 @@
     - "either target_experiment_group_id or target_experiment_group_name must be provided"
   telemetry_tags: ["experiment", "experiment_group", "validation"]
 
+# Job that POST /jobs does not create
+- error_code: 3528
+  error_type: data_validation_error
+  error_group: experiment
+  severity: medium
+  default_message: This job cannot be created through POST /jobs.
+  user_action: Create a playground_run job for an experiment or playground run.
+  http_status_code: 400
+  message_patterns:
+    - "cannot be created through this route"
+    - "is not an experiment or playground run"
+  telemetry_tags: ["experiment", "jobs", "validation"]
+
 # =============================================================================
 # SECTION 4: DATASET ERRORS (4000-4999)
 # =============================================================================
@@ -1809,6 +2860,216 @@
   http_status_code: 500
   telemetry_tags: ["dataset"]
 
+# Exact dataset preview and revision-write failures
+- error_code: 4015
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: If-Match is required for draft preview.
+  user_action: Send the selected draft_revision in the If-Match header and retry the preview.
+  http_status_code: 428
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4016
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Draft content is missing, unreadable, or has no usable revision.
+  user_action: Check the selected draft content. Restore missing or unreadable content only if intended, or select another dataset. Use its usable revision in If-Match.
+  http_status_code: 412
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4017
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: The selected draft revision has changed.
+  user_action: Read current_revision from the conflict detail or the dataset content endpoint, review the current content, and retry explicitly.
+  http_status_code: 412
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4018
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: The revision precondition must identify one exact snapshot.
+  user_action: Send one bare revision or strong quoted revision in If-Match. Weak tags, wildcards, and multiple tags cannot select an exact snapshot.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4019
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset mappings name missing or reserved source columns.
+  user_action: Correct the mappings listed in field_errors using available source columns.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4020
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: The dataset preview cursor is invalid for this snapshot.
+  user_action: Restart preview pagination for the same exact dataset reference and mappings, using only server-issued next_cursor values.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "preview"]
+
+# 4021 is reserved. Do not reuse it for an unrelated error.
+- error_code: 4022
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset preview exceeds the response size limit.
+  user_action: Reduce the selected mappings or source-column names and request a new preview.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4023
+  error_type: not_found_error
+  error_group: dataset
+  severity: medium
+  default_message: The selected immutable version or its content is unavailable or unreadable.
+  user_action: Select an available exact dataset version with readable content before requesting a preview. Contact support if the expected version is missing or unreadable.
+  http_status_code: 404
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4024
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset preview pagination is invalid.
+  user_action: Use a limit between 1 and 100, server-issued cursors for semantic preview, and non-negative offsets for legacy preview.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4025
+  error_type: not_found_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset is unavailable in this organization.
+  user_action: Select an available dataset in the current organization and retry the upload.
+  http_status_code: 404
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4026
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset is published and no longer accepts a draft preview precondition.
+  user_action: Reload dataset details. If it is published, preview without If-Match or choose an exact dataset version.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "preview"]
+
+- error_code: 4027
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Generated content request exceeds the encoded request limit.
+  user_action: Send fewer generated rows or smaller values, then retry with a request within the encoded limit.
+  http_status_code: 413
+  telemetry_tags: ["dataset", "generated_content", "request_size"]
+
+- error_code: 4028
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset role columns require explicit column mapping before publication.
+  user_action: Apply complete column_mapping with PATCH /datasets/{dataset_id}. Include source columns for input, output, generated_output, or metadata alongside the named role columns, then publish.
+  http_status_code: 422
+  telemetry_tags: ["dataset", "publication"]
+
+- error_code: 4029
+  error_type: system_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset revision storage is temporarily unavailable.
+  user_action: Wait for storage to recover, then retry revision discovery without changing draft content.
+  retriable: true
+  http_status_code: 503
+  telemetry_tags: ["dataset", "preview", "storage"]
+
+- error_code: 4030
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset metadata exceeds the revision inspection limit.
+  user_action: Select a dataset with smaller schema metadata, or contact support about the inspection limit. Keep the existing content.
+  http_status_code: 413
+  telemetry_tags: ["dataset", "revision", "metadata_limit"]
+
+- error_code: 4031
+  error_type: system_error
+  error_group: dataset
+  severity: medium
+  default_message: Dataset version allocation is unavailable.
+  user_action: Preserve the dataset and original request. Contact support with the dataset ID and error code before retrying publication, content edits, or copy. Do not delete reservations or overwrite content to clear this error.
+  retriable: false
+  http_status_code: 503
+  telemetry_tags: ["dataset", "version_allocation"]
+
+- error_code: 4032
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: A training instruction is unavailable for this evaluator version.
+  user_action: Select another evaluator version with a training instruction, or confirm that the API service runs the expected release. Open a support case with the error code and the evaluator version if the error persists.
+  retriable: false
+  http_status_code: 422
+  telemetry_tags: ["dataset", "luna", "evaluator_contract"]
+
+# Sealed Luna dataset grants and caller admission
+- error_code: 4033
+  error_type: credentials_error
+  error_group: dataset
+  severity: medium
+  default_message: The dataset service grant is invalid or does not match its sealed authority.
+  user_action: Request new dataset authority from Galileo, then request a new dataset grant from Luna and retry.
+  http_status_code: 401
+  retriable: false
+  telemetry_tags: ["dataset", "luna", "dataset_grant"]
+
+- error_code: 4034
+  error_type: configuration_error
+  error_group: dataset
+  severity: high
+  default_message: Dataset service grants are unavailable.
+  user_action: Ask an administrator to configure the Luna dataset grant public keys and the Galileo seal keys.
+  http_status_code: 503
+  retriable: false
+  blocking: true
+  telemetry_tags: ["dataset", "luna", "dataset_grant", "configuration"]
+
+- error_code: 4035
+  error_type: credentials_error
+  error_group: dataset
+  severity: medium
+  default_message: The caller credentials have expired or have no valid expiry.
+  user_action: Sign in again or use an unexpired API key, then request dataset authority again.
+  http_status_code: 401
+  retriable: false
+  telemetry_tags: ["dataset", "luna", "dataset_admission"]
+
+- error_code: 4036
+  error_type: permission_error
+  error_group: dataset
+  severity: medium
+  default_message: Project-scoped API keys cannot authorize dataset workers.
+  user_action: Use an organization API key or a signed-in session to request dataset authority.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["dataset", "luna", "dataset_admission"]
+
+- error_code: 4037
+  error_type: data_validation_error
+  error_group: dataset
+  severity: medium
+  default_message: The dataset authority exceeds the size limit.
+  user_action: Reduce the dataset capabilities of the caller, or open a support case with the error code.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["dataset", "luna", "dataset_admission"]
+
 # =============================================================================
 # SECTION 5: SIGNALS ERRORS (5000-5999) [previously: Logstream Insights (LSI)]
 # =============================================================================
@@ -1856,6 +3117,17 @@
   user_action: Enable the recommended Signals model for this provider or configure an allowed model.
   retriable: false
   telemetry_tags: ["signals", "model_access"]
+
+# Signals configuration changed during an update
+- error_code: 5003
+  error_type: workflow_error
+  error_group: signals
+  severity: medium
+  default_message: Signals configuration changed while saving.
+  user_action: Refresh the Signals configuration and try again.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["signals", "configuration_conflict"]
 
 # =============================================================================
 # SECTION 7: INTEGRATIONS ERRORS (7000-7499)
@@ -2032,6 +3304,59 @@
   http_status_code: 422
   retriable: false
   telemetry_tags: ["ssrf", "alert_settings", "generic_webhook"]
+
+# Simulation inference requests can name only an integration available to their owner.
+- error_code: 7015
+  error_type: not_found_error
+  error_group: integrations
+  severity: medium
+  default_message: The selected model integration is unavailable to the simulation request.
+  user_action: Select an integration and model available to the requested owner.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["integrations", "simulation"]
+
+# Simulation endpoints validate provider tool arguments before returning them to callers.
+- error_code: 7016
+  error_type: llm_api_error
+  error_group: integrations
+  severity: high
+  default_message: The model returned an invalid simulation reply.
+  user_action: Retry the request. Contact support if the model continues to return invalid replies.
+  http_status_code: 502
+  retriable: true
+  telemetry_tags: ["integrations", "simulation", "invalid_reply"]
+
+# A generic webhook edit omitted auth_value, and no single stored secret matches its URL, auth type and username.
+- error_code: 7017
+  error_type: data_validation_error
+  error_group: integrations
+  severity: low
+  default_message: auth_value is required because no single stored secret matches this webhook's URL, auth type, and username.
+  user_action: Enter the token or password again. A stored secret is reused only when exactly one stored webhook has the same URL, auth type, and username.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["alert_settings", "generic_webhook"]
+
+- error_code: 7018
+  error_type: data_validation_error
+  error_group: integrations
+  severity: low
+  default_message: Enter the full Slack webhook URL. The masked URL matches no single stored webhook.
+  user_action: Paste the full Slack webhook URL. A masked URL keeps a webhook only when exactly one stored webhook has that masked form.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["alert_settings", "slack_webhook"]
+
+- error_code: 7019
+  error_type: data_validation_error
+  error_group: integrations
+  severity: medium
+  default_message: No testable Slack webhook is configured.
+  user_action: Add a Slack webhook, or resume a paused one, before sending a test message.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["alert_settings", "slack_webhook"]
 
 # =============================================================================
 # SECTION 7.5: PROVIDER MANAGEMENT API INTEGRATION ERRORS (7500-7999)
@@ -2294,6 +3619,100 @@
   retriable: true
   telemetry_tags: ["annotation_queue", "ratings", "write"]
 
+# A selected record or a published queue removal is not yet visible.
+# Earlier groups can already be applied. Retry the same explicit IDs.
+- error_code: 8012
+  error_type: timeout_error
+  error_group: annotations
+  severity: medium
+  default_message: Some selected records or annotation queue changes are not yet visible.
+  user_action: Retry in a few moments; if it persists, open a support case with the queue ID and the time window.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["annotation_queue", "membership", "visibility"]
+
+# The first rubric field of a queue was created as optional
+- error_code: 8013
+  error_type: data_validation_error
+  error_group: annotations
+  severity: medium
+  default_message: The first rubric field in a queue must be required.
+  user_action: Set the field to required, or create a required field first.
+  http_status_code: 422
+  telemetry_tags: ["annotation_queue", "rubric", "required"]
+
+# The only required rubric field of a queue was set to optional
+- error_code: 8014
+  error_type: data_validation_error
+  error_group: annotations
+  severity: medium
+  default_message: This is the only required rubric field in the queue, so it cannot be set to optional.
+  user_action: Make another rubric field required first, then set this field to optional.
+  http_status_code: 409
+  telemetry_tags: ["annotation_queue", "rubric", "required"]
+
+# The only required rubric field of a queue was deleted
+- error_code: 8015
+  error_type: data_validation_error
+  error_group: annotations
+  severity: medium
+  default_message: This is the only required rubric field in the queue, so it cannot be deleted.
+  user_action: Make another rubric field required first, then delete this field.
+  http_status_code: 409
+  telemetry_tags: ["annotation_queue", "rubric", "required"]
+
+# A saved or deleted rating is not yet readable on every replica.
+# The write is stored and lands later. Retry the same request.
+- error_code: 8016
+  error_type: timeout_error
+  error_group: annotations
+  severity: medium
+  default_message: The rating change was saved but is not yet visible.
+  user_action: Retry in a few moments; if it persists, open a support case with the record ID and the time window.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["annotation_queue", "rating", "visibility"]
+
+# A queue has more assignment rows than one read can send to data_service
+- error_code: 8017
+  error_type: data_validation_error
+  error_group: annotations
+  severity: medium
+  default_message: This annotation queue has too many record assignments to read at once.
+  user_action: Split the work into smaller annotation queues, or contact support with the queue ID.
+  http_status_code: 400
+  telemetry_tags: ["annotation_queue", "assignments", "limits"]
+
+# An assign or an add would give a queue more assignment rows than one read can send to data_service
+- error_code: 8018
+  error_type: data_validation_error
+  error_group: annotations
+  severity: low
+  default_message: This annotation queue cannot hold more record assignments.
+  user_action: Assign or add fewer records, remove records from the queue, or split the work into smaller annotation queues.
+  http_status_code: 400
+  telemetry_tags: ["annotation_queue", "assignments", "limits"]
+
+# A status or assignee filter or sort on a queue with very many assignees is too big for ClickHouse to parse (code 168)
+- error_code: 8019
+  error_type: data_validation_error
+  error_group: annotations
+  severity: low
+  default_message: This annotation queue has too many assignees to filter or sort by status or assignee.
+  user_action: Remove the status or assignee filter or sort, or split the work into smaller annotation queues.
+  http_status_code: 400
+  telemetry_tags: ["annotation_queue", "assignments", "limits"]
+
+# A user chosen for assignment is not an owner or annotator in the queue
+- error_code: 8020
+  error_type: data_validation_error
+  error_group: annotations
+  severity: low
+  default_message: One or more of the selected users cannot be assigned items in this annotation queue.
+  user_action: Choose queue members with the owner or annotator role, or add the users to the queue as annotators first.
+  http_status_code: 422
+  telemetry_tags: ["annotation_queue", "assignments", "validation"]
+
 # =============================================================================
 # SECTION 9: AUTHENTICATION ERRORS (8500-8999)
 # =============================================================================
@@ -2331,10 +3750,10 @@
 - error_code: 8502
   error_type: configuration_error
   error_group: authentication
-  severity: high
+  severity: medium
   default_message: SAML is not configured for this environment.
   user_action: Contact your administrator to enable SAML authentication.
-  http_status_code: 501
+  http_status_code: 400
   telemetry_tags: ["auth", "sso", "config"]
 
 # SAML response validation failed
@@ -2447,15 +3866,7 @@
   http_status_code: 500
   telemetry_tags: ["auth", "sso", "org_sync"]
 
-# Account locked due to repeated failed login attempts
-- error_code: 8514
-  error_type: credentials_error
-  error_group: authentication
-  severity: high
-  default_message: Account locked. Please reset your password.
-  user_action: Reset your password using the "Forgot password" link, or contact your administrator.
-  http_status_code: 403
-  telemetry_tags: ["auth", "lockout"]
+# 8514 is reserved. Do not reuse it for an unrelated error.
 
 - error_code: 8515
   error_type: configuration_error
@@ -2563,6 +3974,208 @@
   retriable: false
   http_status_code: 403
   telemetry_tags: ["auth", "immutable_role", "capability_based"]
+
+# Last local administrator membership is protected
+- error_code: 8525
+  error_type: permission_error
+  error_group: authentication
+  severity: medium
+  default_message: At least one local admin must remain in the organization.
+  user_action: Assign another local admin in the same organization before removing or demoting this admin.
+  retriable: false
+  http_status_code: 422
+  telemetry_tags: ["auth", "membership", "last_local_admin"]
+
+# An administrator must invite new SSO users
+- error_code: 8526
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: An invitation is required to use this sign-in provider.
+  user_action: Ask your Galileo administrator to send an invitation.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "sso", "invitation_required"]
+
+# Password signup without a valid invitation: for an existing account, or for any email where self sign-up is off
+- error_code: 8527
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: A valid signup invitation is required.
+  user_action: Use your invitation link. If you started signup without an invite, use your verification email. If you already have an account, sign in or reset your password.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "signup", "invitation_required"]
+
+# The deployment's emergency lock refuses every new account
+- error_code: 8528
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: New account creation is disabled for this environment.
+  user_action: Contact your Galileo administrator.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "signup", "account_creation_disabled"]
+
+# The API cannot check Olly runtime JWTs: it holds no trusted signing keys from the on-prem Auth service.
+- error_code: 8529
+  error_type: system_error
+  error_group: authentication
+  severity: high
+  default_message: Sign-in is temporarily unavailable.
+  user_action: Retry in a few moments. If it persists, ask your administrator to check the Auth service.
+  retriable: true
+  http_status_code: 503
+  telemetry_tags: ["auth", "o11y_gateway", "olly_auth"]
+
+# An administrator invited a disabled account
+- error_code: 8530
+  error_type: data_validation_error
+  error_group: authentication
+  severity: low
+  default_message: This account has been disabled and cannot be invited. Please contact Galileo's support.
+  user_action: Contact Galileo support to re-enable the account, then send the invitation again.
+  retriable: false
+  http_status_code: 400
+  telemetry_tags: ["auth", "invite", "account_disabled"]
+
+- error_code: 8531
+  error_type: data_validation_error
+  error_group: authentication
+  severity: low
+  default_message: A mapping already exists for this organization, provider and claim.
+  user_action: Update the existing mapping or use a different claim.
+  retriable: false
+  http_status_code: 409
+  telemetry_tags: ["auth", "sso", "role_mapping"]
+
+- error_code: 8532
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: SSO role mapping requires a natively authenticated system admin.
+  user_action: Sign in as a system admin with native authentication.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "sso", "role_mapping"]
+
+- error_code: 8533
+  error_type: not_found_error
+  error_group: authentication
+  severity: low
+  default_message: SSO role mapping not found.
+  user_action: List the mappings for the provider and check the mapping ID.
+  retriable: false
+  http_status_code: 404
+  telemetry_tags: ["auth", "sso", "role_mapping"]
+
+- error_code: 8534
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: Complete the verification and try signing in again.
+  user_action: Complete a new verification on the sign-in page.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "password_login", "turnstile"]
+
+- error_code: 8535
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: This action requires an interactive login, not an API key.
+  user_action: Sign in to Galileo and repeat the action without an API key.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "api_key", "system_admin"]
+
+# Signup for an email whose account is already verified, including by a concurrent signup
+- error_code: 8536
+  error_type: data_validation_error
+  error_group: authentication
+  severity: low
+  default_message: A user already exists with this email.
+  user_action: Sign in with this email, or reset your password.
+  retriable: false
+  http_status_code: 400
+  telemetry_tags: ["auth", "signup", "user_exists"]
+
+# The invitation email could not be sent, and the admin got no signup link, so the invitee has no way in
+- error_code: 8537
+  error_type: system_error
+  error_group: authentication
+  severity: medium
+  default_message: The user was added, but the invitation email could not be sent.
+  user_action: Ask your administrator to check the mail provider settings, then retry the invitation.
+  retriable: false
+  http_status_code: 503
+  telemetry_tags: ["auth", "signup", "email"]
+
+# The retired company domain cannot own application accounts
+- error_code: 8538
+  error_type: data_validation_error
+  error_group: authentication
+  severity: low
+  default_message: This email domain can no longer be used for Galileo accounts.
+  user_action: Ask an administrator to move the account to an active managed email address.
+  retriable: false
+  http_status_code: 422
+  telemetry_tags: ["auth", "email", "domain_decommissioned"]
+
+# A signup link whose invitation a newer link replaced, or that was already used
+- error_code: 8539
+  error_type: data_validation_error
+  error_group: authentication
+  severity: low
+  default_message: This invitation link is no longer valid.
+  user_action: Use the most recent invitation link, or ask your administrator to send a new one.
+  retriable: false
+  http_status_code: 400
+  telemetry_tags: ["auth", "signup", "invitation_link"]
+
+- error_code: 8540
+  error_type: data_validation_error
+  error_group: authentication
+  severity: medium
+  default_message: Duplicate organization names found for SSO org-role provisioning.
+  user_action: Ask your administrator to give each organization a unique name and update the SSO role assignments.
+  retriable: false
+  http_status_code: 422
+  telemetry_tags: ["auth", "sso", "org_sync"]
+
+# Joining an organization as a system admin, or deleting a system user, from a session whose login is older than the allowed window
+- error_code: 8541
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: This action requires a recent login. Sign in again and retry.
+  user_action: Sign out, sign in to Galileo again, and repeat the action.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "recent_login", "system_admin"]
+
+# A verification link used again after its account's email was verified, including by a concurrent use
+- error_code: 8542
+  error_type: data_validation_error
+  error_group: authentication
+  severity: low
+  default_message: This email address is already verified.
+  user_action: Use your usual sign-in method. If you use email and haven't set a password, choose Forgot password.
+  retriable: false
+  http_status_code: 409
+  telemetry_tags: ["auth", "verify_email", "already_verified"]
+
+- error_code: 8543
+  error_type: permission_error
+  error_group: authentication
+  severity: low
+  default_message: Invalid verification attempt.
+  user_action: Open the link from your latest verification email, with the email address it was sent to. If your account waits for approval, ask your administrator.
+  retriable: false
+  http_status_code: 403
+  telemetry_tags: ["auth", "verify_email", "invalid_verification"]
 
 # =============================================================================
 # SECTION 10: COMPONENT VIEW ERRORS (9000-9499)
@@ -2815,6 +4428,37 @@
   retriable: true
   telemetry_tags: ["authz", "authorization"]
 
+# Limits on an API key created by another API key
+- error_code: 9501
+  error_type: permission_error
+  error_group: authorization
+  severity: low
+  default_message: API keys cannot choose the value of a new API key.
+  user_action: Omit api_key so the server generates the value, or sign in to create the key.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["authorization", "api_key"]
+
+- error_code: 9502
+  error_type: data_validation_error
+  error_group: authorization
+  severity: low
+  default_message: An API key created with an API key must expire within the default lifetime and no later than the calling key.
+  user_action: Omit expires_at to get the latest expiry allowed, or set an earlier one.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["authorization", "api_key"]
+
+- error_code: 9503
+  error_type: permission_error
+  error_group: authorization
+  severity: low
+  default_message: This API key is too many levels below a key created by a user to create another API key.
+  user_action: Sign in, or use a key created by a user, to create the key.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["authorization", "api_key"]
+
 # =============================================================================
 # SECTION 12: USER PREFERENCES ERRORS (10000-10499)
 # =============================================================================
@@ -2960,6 +4604,49 @@
   http_status_code: 422
   telemetry_tags: ["logstream", "authorization"]
 
+# Log stream alert condition aggregates a root column that alerts do not support
+- error_code: 10506
+  error_type: data_validation_error
+  error_group: logstream
+  severity: medium
+  default_message: The alert condition uses a field that is not a supported root column.
+  user_action: Use status_code for a root column condition, or use metric/numeric/v2 for a metric such as duration_ns.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["logstream", "alerts"]
+
+# A record delete matches more records than one request removes
+- error_code: 10507
+  error_type: data_validation_error
+  error_group: logstream
+  severity: medium
+  default_message: This delete matches more than 5,000 records.
+  user_action: Delete at most 5,000 records per request, for example with a narrower filter or a list of record ids. For one session or trace of more than 5,000 records, first delete its traces or spans in smaller groups, inner spans before their parent. Then delete it.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["logstream", "delete"]
+# A "contains" or regex log-record search ran out of time. 422, not 504: a retry fails the same way,
+# so the caller must narrow the request.
+- error_code: 10508
+  error_type: timeout_error
+  error_group: logstream
+  severity: medium
+  default_message: This search took too long on this log stream.
+  user_action: Add a time range, or combine the "contains" or regex filter with a narrower filter, then try again.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["logstream", "clickhouse", "timeout", "search"]
+
+- error_code: 10509
+  error_type: data_validation_error
+  error_group: logstream
+  severity: low
+  default_message: This agent stream is used by a simulation scenario.
+  user_action: Keep the stream while a scenario uses it.
+  http_status_code: 409
+  retriable: false
+  telemetry_tags: ["logstream", "simulations", "in_use"]
+
 
 # =============================================================================
 # SECTION 14: ORGANIZATION ERRORS (11000-11499)
@@ -3034,6 +4721,89 @@
   retriable: true
   http_status_code: 500
   telemetry_tags: ["organization", "provisioning", "concurrency", "retriable"]
+
+# Luna lifecycle errors are selected explicitly by the optional provisioner API.
+# No patterns or exception mapping may change classification of existing errors.
+- error_code: 11005
+  error_type: configuration_error
+  error_group: organization
+  severity: high
+  default_message: Luna tenant lifecycle integration is not configured correctly.
+  user_action: Ask an administrator to enable and configure the dedicated Luna provisioner credentials, database role, and connection.
+  http_status_code: 503
+  retriable: false
+  blocking: true
+  telemetry_tags: ["organization", "luna", "tenant_lifecycle", "configuration"]
+
+- error_code: 11006
+  error_type: system_error
+  error_group: organization
+  severity: high
+  default_message: Luna tenant lifecycle integration is unavailable.
+  user_action: Retry after checking Luna availability. For an action, reuse the same operation ID and unchanged request. If this persists, ask an administrator to verify the database connection and lifecycle contract.
+  http_status_code: 503
+  retriable: true
+  blocking: true
+  telemetry_tags: ["organization", "luna", "tenant_lifecycle", "availability"]
+
+- error_code: 11007
+  error_type: workflow_error
+  error_group: organization
+  severity: medium
+  default_message: Luna tenant lifecycle state conflicts with this request.
+  user_action: Read or reconcile the tenant status first. For a stale lifecycle generation, read the current lifecycle_generation of each organization in the request, then submit the action again with those values and a new operation ID. A reassignment needs both expected_source_generation and expected_target_generation. For a state or drain conflict, resolve the conflict before submitting a compatible action.
+  http_status_code: 409
+  retriable: false
+  blocking: true
+  telemetry_tags: ["organization", "luna", "tenant_lifecycle", "conflict"]
+
+- error_code: 11008
+  error_type: data_validation_error
+  error_group: organization
+  severity: medium
+  default_message: Luna rejected the tenant lifecycle request.
+  user_action: Correct the tenant lifecycle action parameters and submit the request again.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["organization", "luna", "tenant_lifecycle", "validation"]
+
+- error_code: 11009
+  error_type: permission_error
+  error_group: organization
+  severity: high
+  default_message: Luna tenant lifecycle request was not authorized.
+  user_action: Ask an administrator to verify the dedicated provisioner database role and its grants on the tenant lifecycle functions.
+  http_status_code: 403
+  retriable: false
+  blocking: true
+  telemetry_tags: ["organization", "luna", "tenant_lifecycle", "permission"]
+
+- error_code: 11010
+  error_type: permission_error
+  error_group: organization
+  severity: medium
+  default_message: The default organization cannot be renamed or deleted.
+  user_action: Choose a different organization.
+  http_status_code: 403
+  telemetry_tags: ["organization", "provisioning", "permission"]
+
+- error_code: 11011
+  error_type: permission_error
+  error_group: organization
+  severity: medium
+  default_message: The metrics export setting can be changed only through organization provisioning in this deployment.
+  user_action: Ask the deployment operator to change it through the provisioning API.
+  http_status_code: 403
+  telemetry_tags: ["organization", "settings", "metrics_export", "permission"]
+
+- error_code: 11012
+  error_type: data_validation_error
+  error_group: organization
+  severity: low
+  default_message: Signals export is not available yet.
+  user_action: Set signals to false in the metrics export setting.
+  http_status_code: 422
+  telemetry_tags: ["organization", "settings", "metrics_export", "validation"]
 
 
 # =============================================================================
@@ -3181,6 +4951,39 @@
   http_status_code: 400
   telemetry_tags: ["assistant", "validation"]
 
+# A Toki turn without a model alias cannot use the O11y LLM Gateway: the route is off, or the organization has no O11y external ID
+- error_code: 12014
+  error_type: configuration_error
+  error_group: assistant
+  severity: medium
+  default_message: No LLM is configured for Toki.
+  user_action: Select a model from an LLM integration and send the message again.
+  http_status_code: 403
+  retriable: false
+  telemetry_tags: ["assistant", "tokenomics", "configuration"]
+
+# An Agent Observability assistant turn without a model alias that the O11y Assistant did not delegate
+- error_code: 12015
+  error_type: data_validation_error
+  error_group: assistant
+  severity: low
+  default_message: This assistant turn requires a model.
+  user_action: Select a model and send the message again.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["assistant", "validation"]
+
+# Refused authentication for a tool request from an on-premises assistant turn.
+- error_code: 12016
+  error_type: credentials_error
+  error_group: assistant
+  severity: low
+  default_message: The assistant session expired. Send your message again.
+  user_action: Send the message again to start a new turn.
+  http_status_code: 401
+  retriable: false
+  telemetry_tags: ["assistant", "authentication"]
+
 # Any ClickHouse client exception other than a query timeout (connection refused/reset, DNS
 # failure, server disconnected, etc). Distinct from the query-timeout entry below: this is a
 # "the database is down" or client-level failure, not "the query is slow" — the same query is
@@ -3249,6 +5052,43 @@
   http_status_code: 504
   telemetry_tags: ["infra", "clickhouse", "timeout", "write"]
 
+# ClickHouse lacked capacity for a query: TOO_MANY_SIMULTANEOUS_QUERIES or CANNOT_SCHEDULE_TASK.
+# A 439 or a mid-stream failure can follow a partial write, so retry only idempotent writes, and only
+# after a jittered backoff.
+- error_code: 12505
+  error_type: system_error
+  error_group: clickhouse
+  severity: high
+  default_message: ClickHouse is overloaded.
+  user_action: Retry after a short wait, or contact support if it persists.
+  retriable: true
+  http_status_code: 503
+  telemetry_tags: ["infra", "clickhouse", "overloaded"]
+
+# A read's final result passed max_result_bytes (ClickHouse code 396). The same query fails again.
+- error_code: 12506
+  error_type: system_error
+  error_group: clickhouse
+  severity: medium
+  default_message: The ClickHouse result is larger than max_result_bytes.
+  user_action: Narrow the request, for example a shorter time range or a smaller page. If this persists, contact support.
+  retriable: false
+  http_status_code: 500
+  telemetry_tags: ["clickhouse", "result_too_large"]
+
+# A write passed a ClickHouse memory limit, for the query or the whole server (code 241).
+# ClickHouse lacked capacity, as for 12505, so it is a 503. It is not retriable, because a quick
+# retry hits the same limit.
+- error_code: 12507
+  error_type: system_error
+  error_group: clickhouse
+  severity: high
+  default_message: ClickHouse ran out of memory for the write.
+  user_action: The write may not have completed. Retry it later, or contact support if it persists.
+  retriable: false
+  http_status_code: 503
+  telemetry_tags: ["infra", "clickhouse", "memory_limit", "write"]
+
 # =============================================================================
 # SECTION: AGENT OBSERVABILITY ERRORS (13000-13499)
 # =============================================================================
@@ -3315,3 +5155,911 @@
   http_status_code: 404
   retriable: false
   telemetry_tags: ["agent_observability", "not_found"]
+
+# A span search across projects named a project that is unknown, in another organization, not a
+# gen_ai project, or readable by the caller only through restricted log views
+- error_code: 13005
+  error_type: not_found_error
+  error_group: agent_observability
+  severity: low
+  default_message: One or more of the requested projects were not found or cannot be searched.
+  user_action: Check the project IDs and that you have full log access to each project.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["agent_observability", "span_search", "not_found"]
+
+# A span search across projects covers more projects or log streams than one read supports
+- error_code: 13006
+  error_type: data_validation_error
+  error_group: agent_observability
+  severity: low
+  default_message: The selected projects and time range cover more log streams than one search supports.
+  user_action: Select fewer projects or a shorter time range.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["agent_observability", "span_search", "validation"]
+
+# A span search across projects could not reach data-service to find the log streams that hold
+# data in its window: a timeout, a connection failure or an unavailable response
+- error_code: 13007
+  error_type: system_error
+  error_group: agent_observability
+  severity: medium
+  default_message: The log streams of the selected projects could not be resolved.
+  user_action: Retry. If this persists, contact support.
+  http_status_code: 503
+  retriable: true
+  telemetry_tags: ["agent_observability", "span_search"]
+
+# A span search across projects found log streams whose project in ClickHouse does not match
+# Postgres. The same request fails the same way until the data is repaired.
+- error_code: 13008
+  error_type: system_error
+  error_group: agent_observability
+  severity: high
+  default_message: The log streams found for the selected projects do not match their project records.
+  user_action: Contact support with the project IDs.
+  http_status_code: 500
+  retriable: false
+  telemetry_tags: ["agent_observability", "span_search", "data_consistency"]
+
+# A crosslink lookup's org_id does not encode to the caller's own authenticated organization
+- error_code: 13009
+  error_type: not_found_error
+  error_group: agent_observability
+  severity: low
+  default_message: Organization not found.
+  user_action: Check the org_id and that it matches your authenticated organization.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["agent_observability", "crosslink", "not_found"]
+
+# A crosslink lookup's log stream name (explicit or defaulted to "Unassigned") does not exist in
+# the resolved project
+- error_code: 13010
+  error_type: not_found_error
+  error_group: agent_observability
+  severity: low
+  default_message: Log stream not found.
+  user_action: Check the log stream id or name and that it belongs to the given project.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["agent_observability", "crosslink", "not_found"]
+
+# A crosslink lookup's trace_id/span_id and start_time did not match any record in the resolved
+# project and log stream
+- error_code: 13011
+  error_type: not_found_error
+  error_group: agent_observability
+  severity: low
+  default_message: No record matched the provided ID.
+  user_action: Check the trace_id/span_id and start_time.
+  http_status_code: 404
+  retriable: false
+  telemetry_tags: ["agent_observability", "crosslink", "not_found"]
+
+# =============================================================================
+# SECTION: SIMULATION ERRORS (13500-13999)
+# =============================================================================
+#
+# Description: Errors of agent simulation: actor templates, scenarios, actor
+#              briefs and brief generation.
+#
+# When to add here:
+#   - An actor template, scenario or actor brief request cannot be served
+#   - A brief generation run stops for a reason the caller can act on
+
+# --- Brief generation (13500-13509) ---
+# A runners task reports these in the run's result and its log lines.
+
+# The brief generation request failed validation
+- error_code: 13500
+  error_type: data_validation_error
+  error_group: simulations
+  severity: medium
+  default_message: The brief generation request is invalid.
+  user_action: Fix the fields that the message names, then start the run again.
+  retriable: false
+  telemetry_tags: ["simulation", "validation"]
+
+# The scenario of a brief generation request failed validation
+- error_code: 13501
+  error_type: data_validation_error
+  error_group: simulations
+  severity: medium
+  default_message: The scenario is invalid.
+  user_action: Fix the scenario fields that the message names, then start the run again.
+  retriable: false
+  telemetry_tags: ["simulation", "validation", "scenario"]
+
+# The requested number of briefs is outside the allowed range
+- error_code: 13502
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The number of briefs must be from 1 to 1000.
+  user_action: Request between 1 and 1000 briefs.
+  retriable: false
+  telemetry_tags: ["simulation", "validation"]
+
+# The user cannot read the chosen model integration
+- error_code: 13503
+  error_type: configuration_error
+  error_group: simulations
+  severity: medium
+  default_message: The chosen model integration is not available to the user who started the run.
+  user_action: Choose an integration that this user can read, or share the integration with them.
+  retriable: false
+  telemetry_tags: ["simulation", "integration"]
+
+# 13504 is reserved. Do not reuse it for an unrelated error.
+
+# Every candidate was skipped, so the run wrote no brief
+- error_code: 13505
+  error_type: llm_api_error
+  error_group: simulations
+  severity: medium
+  default_message: No brief was written, because the model's drafts were rejected for every candidate.
+  user_action: Read the run's warnings for the rejection reasons, adjust the scenario or the model, then start the run again.
+  retriable: true
+  telemetry_tags: ["simulation", "generation"]
+
+# The run did not finish within its deadline
+- error_code: 13506
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The run did not finish within its deadline.
+  user_action: Request fewer briefs, or choose a faster model, then start the run again.
+  retriable: true
+  telemetry_tags: ["simulation", "timeout"]
+
+# The api did not confirm that it stored the briefs, so they may or may not be in the scenario
+- error_code: 13507
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The api did not confirm that the briefs were stored in the scenario.
+  user_action: Read the scenario's briefs before you start the run again. A new run adds to the briefs that this run stored.
+  retriable: true
+  telemetry_tags: ["simulation", "scenario"]
+
+# 13508 is reserved. Do not reuse it for an unrelated error.
+
+# The api refused to store the briefs and gave no catalog code of its own
+- error_code: 13509
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The api refused to store the briefs in the scenario.
+  user_action: Read the api's answer in the run's error log line, and fix its cause before you start the run again.
+  retriable: false
+  telemetry_tags: ["simulation", "scenario"]
+
+# --- Every simulation endpoint (13510-13549) ---
+
+# The simulations feature flag is off, so every simulation endpoint reads as not found
+- error_code: 13510
+  error_type: not_found_error
+  error_group: simulations
+  severity: low
+  default_message: Simulations are not enabled.
+  user_action: Ask your Galileo administrator to enable simulations.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "simulations are not enabled"
+  telemetry_tags: ["simulations", "feature_flag"]
+
+# --- Actor templates (13550-13599) ---
+
+# The template is not a built-in template and not a custom template of the project
+- error_code: 13550
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The actor template was not found in this project.
+  user_action: Check the actor template ID. A custom template is available only in the project that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "actor template not found"
+  telemetry_tags: ["simulations", "actor_template", "not_found"]
+
+# Built-in templates cannot be updated or deleted
+- error_code: 13551
+  error_type: permission_error
+  error_group: simulations
+  severity: low
+  default_message: Built-in actor templates are read-only.
+  user_action: Duplicate the built-in template, then change the copy.
+  http_status_code: 403
+  retriable: false
+  message_patterns:
+    - "built-in actor templates are read-only"
+  telemetry_tags: ["simulations", "actor_template", "built_in"]
+
+# Another custom template in the project has the same normalized name
+- error_code: 13552
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: An actor template with this name already exists in this project.
+  user_action: Choose a different name. The comparison ignores letter case and leading or trailing spaces.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "actor template named .* already exists"
+  telemetry_tags: ["simulations", "actor_template", "conflict"]
+
+# A scenario's actor mix or current brief refers to the template
+- error_code: 13553
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The actor template is in use by scenarios in this project.
+  user_action: Remove the template from each scenario's actor mix, and archive the current briefs that follow it. Then delete the template again.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "actor template is in use"
+  telemetry_tags: ["simulations", "actor_template", "conflict", "in_use"]
+
+# The update named an expected version, and another save changed the template first
+- error_code: 13554
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The actor template changed since the version that the update expected.
+  user_action: Read the template again, check the other changes, then retry the update with its current version.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "actor template is at version .*, not version"
+  telemetry_tags: ["simulations", "actor_template", "conflict", "version"]
+
+# --- Scenarios (13600-13649) ---
+
+# The scenario does not exist in the project
+- error_code: 13600
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The scenario was not found in this project.
+  user_action: Check the scenario ID. A scenario is available only in the project that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "scenario not found"
+  telemetry_tags: ["simulations", "scenario", "not_found"]
+
+# Another scenario in the project has the same normalized name
+- error_code: 13601
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: A scenario with this name already exists in this project.
+  user_action: Choose a different name. The comparison ignores letter case and leading or trailing spaces.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "scenario named .* already exists"
+  telemetry_tags: ["simulations", "scenario", "conflict"]
+
+# A simulation run refers to the scenario
+- error_code: 13602
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The scenario is in use by simulation runs.
+  user_action: Keep the scenario. A scenario that simulation runs refer to cannot be deleted, because each run links to it.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "scenario is in use"
+  telemetry_tags: ["simulations", "scenario", "conflict", "in_use"]
+
+# The selected LLM integration is not selectable, or it does not offer the model
+- error_code: 13603
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The selected integration and model pair is unavailable.
+  user_action: Select an LLM integration available to you and a model it offers. If provider credentials are invalid or expired, refresh them before retrying.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "selected integration and model pair is unavailable"
+  telemetry_tags: ["simulations", "scenario", "model", "validation"]
+
+- error_code: 13604
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The scenario name must contain at least one ASCII letter or digit.
+  user_action: Include a letter from A to Z or a digit in the scenario name.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["simulations", "scenario", "validation"]
+
+# --- Scenario parts (13650-13699) ---
+# Goals, actor mix entries, facts, simulated tools and evaluation items.
+
+# The goal does not exist in the scenario
+- error_code: 13650
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The goal was not found in this scenario.
+  user_action: Check the scenario ID and the goal ID. Each goal is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "goal not found"
+  telemetry_tags: ["simulations", "scenario", "goal", "not_found"]
+
+# The actor mix entry does not exist in the scenario
+- error_code: 13651
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The actor mix entry was not found in this scenario.
+  user_action: Check the scenario ID and the actor mix entry ID. Each actor mix entry is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "actor mix entry not found"
+  telemetry_tags: ["simulations", "scenario", "actor_mix", "not_found"]
+
+# The fact does not exist in the scenario
+- error_code: 13652
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The fact was not found in this scenario.
+  user_action: Check the scenario ID and the fact ID. Each fact is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "fact not found"
+  telemetry_tags: ["simulations", "scenario", "fact", "not_found"]
+
+# The simulated tool does not exist in the scenario
+- error_code: 13653
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The simulated tool was not found in this scenario.
+  user_action: Check the scenario ID and the simulated tool ID. Each simulated tool is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "simulated tool not found"
+  telemetry_tags: ["simulations", "scenario", "tool", "not_found"]
+
+# The evaluation item does not exist in the scenario
+- error_code: 13654
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The evaluation item was not found in this scenario.
+  user_action: Check the scenario ID and the evaluation item ID. Each evaluation item is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "evaluation item not found"
+  telemetry_tags: ["simulations", "scenario", "evaluation_item", "not_found"]
+
+# The scenario has as many parts of this kind as it can hold
+- error_code: 13655
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The scenario already has the maximum number of parts of this kind.
+  user_action: Delete a part of this kind from the scenario, then add the new one.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "scenario already has the maximum of"
+  telemetry_tags: ["simulations", "scenario", "limit", "conflict"]
+
+# Another entry of the actor mix has the same actor template
+- error_code: 13656
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The actor template is already in the scenario's actor mix.
+  user_action: Change the weight of the existing entry instead of adding the template again.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "actor template .* is already in the actor mix"
+  telemetry_tags: ["simulations", "scenario", "actor_mix", "conflict"]
+
+# Another fact of the scenario has the same key
+- error_code: 13657
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: A fact with this key already exists in this scenario.
+  user_action: Choose a different key, or change the existing fact. The comparison is case-sensitive.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "fact with key .* already exists"
+  telemetry_tags: ["simulations", "scenario", "fact", "conflict"]
+
+# Another simulated tool of the scenario has the same name
+- error_code: 13658
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: A simulated tool with this name already exists in this scenario.
+  user_action: Choose a different name, or change the existing tool. The comparison is case-sensitive.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "simulated tool named .* already exists"
+  telemetry_tags: ["simulations", "scenario", "tool", "conflict"]
+
+# Another evaluation item of the scenario has the same evaluator
+- error_code: 13659
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The evaluator is already in the scenario's evaluation items.
+  user_action: Change the existing evaluation item instead of adding the evaluator again.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "evaluator .* is already in the evaluation items"
+  telemetry_tags: ["simulations", "scenario", "evaluation_item", "conflict"]
+
+
+# A new actor reference is absent or outside the scenario's project
+- error_code: 13660
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The selected actor template is unavailable.
+  user_action: Select a built-in actor template or a custom template from this scenario's project.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "selected actor template is unavailable"
+  telemetry_tags: ["simulations", "scenario", "actor_mix", "validation"]
+
+# A new evaluator reference is not selectable for the project
+- error_code: 13661
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The selected evaluator is unavailable for this project.
+  user_action: Select an available evaluator that you can access and use in this scenario's project.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "selected evaluator is unavailable for this project"
+  telemetry_tags: ["simulations", "scenario", "evaluation_item", "validation"]
+
+# A selectable evaluator has no effective base grading thresholds
+- error_code: 13662
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The selected evaluator has no grading thresholds.
+  user_action: Configure the evaluator's grading thresholds or select an evaluator with thresholds, then save the evaluation item again.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "selected evaluator has no grading thresholds"
+  telemetry_tags: ["simulations", "scenario", "evaluation_item", "thresholds", "validation"]
+
+# --- Actor briefs (13700-13749) ---
+
+# The brief does not exist in the scenario
+- error_code: 13700
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The actor brief was not found in this scenario.
+  user_action: Check the scenario ID and the brief ID. Each brief is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "actor brief not found"
+  telemetry_tags: ["simulations", "actor_brief", "not_found"]
+
+# The scenario has as many briefs that are not archived as it can hold
+- error_code: 13701
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The scenario already has the maximum number of active briefs.
+  user_action: Archive a brief of the scenario, then add the new one.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "scenario has reached its limit of .* active briefs"
+  telemetry_tags: ["simulations", "actor_brief", "limit", "conflict"]
+
+# 13702 is reserved. Do not reuse it for an unrelated error.
+
+# The brief names a template that the project cannot use, or a version that the template does not have
+- error_code: 13703
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The actor template version of the brief is not available in this project.
+  user_action: Choose a built-in template or a template of this project, and one of its versions.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "of actor template .* is not available in this project"
+  telemetry_tags: ["simulations", "actor_brief", "actor_template", "validation"]
+
+- error_code: 13704
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The actor brief generation was not found in this scenario.
+  user_action: Check the scenario ID and the generation ID. Each generation is available only in the scenario that owns it.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "actor brief generation not found"
+  telemetry_tags: ["simulations", "actor_brief", "generation", "not_found"]
+
+# --- Brief generation from a scenario snapshot (13750-13799) ---
+# api returns 13704, 13750, 13751 and 13756 from its internal brief generation routes. A runners task
+# reports 13704, 13750-13754, 13756 and 13757 in the run's result and its log lines. api reports 13755
+# in the run's status.
+
+# No snapshot of the scenario has the hash
+- error_code: 13750
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The scenario snapshot was not found.
+  user_action: Start a new brief generation. It takes a new snapshot of the scenario.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "scenario snapshot not found"
+  telemetry_tags: ["simulations", "scenario", "snapshot", "not_found"]
+
+# The snapshot names an actor template version that no longer exists
+- error_code: 13751
+  error_type: data_validation_error
+  error_group: simulations
+  severity: medium
+  default_message: The scenario snapshot names an actor template that no longer exists.
+  user_action: Start a new brief generation. It takes a new snapshot without the deleted template.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "names an actor template that no longer exists"
+  telemetry_tags: ["simulations", "scenario", "snapshot", "actor_template"]
+
+# The api did not answer the run's read of its generation input
+- error_code: 13752
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The brief generation run could not read the scenario snapshot from the api.
+  user_action: Start the run again. If it fails again, read the api's answer in the run's error log line.
+  retriable: true
+  telemetry_tags: ["simulation", "scenario", "snapshot"]
+
+# The run stored its briefs, but could not record the snapshot hash on the scenario
+- error_code: 13753
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The briefs were stored, but the api did not record which scenario snapshot they came from.
+  user_action: Read the scenario's briefs before you start a new run. A new run adds to the briefs that this run stored.
+  retriable: false
+  telemetry_tags: ["simulation", "scenario", "snapshot"]
+
+# The api refused the run's read of its generation input, or sent one that the run cannot read
+- error_code: 13754
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The brief generation run cannot use the api's answer for the scenario snapshot.
+  user_action: Read the run's error log line, and fix its cause before you start the run again.
+  retriable: false
+  telemetry_tags: ["simulation", "scenario", "snapshot"]
+
+# The run did not report its result by its timeout, so the api reads it as failed
+- error_code: 13755
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The run stopped without reporting its result.
+  user_action: Read the scenario's briefs, which keep the briefs that the run stored, then start a new run if you need more.
+  retriable: true
+  telemetry_tags: ["simulation", "generation", "timeout"]
+
+# A second execution of the run's task reported a status after the first execution claimed the run
+- error_code: 13756
+  error_type: workflow_error
+  error_group: simulations
+  severity: low
+  default_message: Another task already runs this brief generation.
+  user_action: No action is needed. The first task continues the run, and this task stops.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "another task already runs this brief generation"
+  telemetry_tags: ["simulation", "generation", "duplicate"]
+
+# The api did not record the run's first status report, so the run stopped before any model call
+- error_code: 13757
+  error_type: system_error
+  error_group: simulations
+  severity: medium
+  default_message: The api did not record the start of this brief generation.
+  user_action: Start a new brief generation. This run stored no briefs.
+  retriable: true
+  telemetry_tags: ["simulation", "generation", "status"]
+
+# --- Simulation runs (13800-13849) ---
+
+# The run does not exist in the project, or in the scenario that the path names
+- error_code: 13800
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The simulation run was not found.
+  user_action: Check the run ID. A run is available only in the project and the scenario that it ran in.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "simulation run was not found"
+  telemetry_tags: ["simulations", "simulation_run", "not_found"]
+
+# The scenario has no current actor briefs, so a run would have no sessions
+- error_code: 13801
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The scenario has no actor briefs.
+  user_action: Generate or upload actor briefs for the scenario, then start the run again. Archived briefs do not count.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "scenario has no actor briefs"
+  telemetry_tags: ["simulations", "simulation_run", "actor_brief", "validation"]
+
+- error_code: 13802
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: Provide only the scenario's Agent Stream as log_stream_id when filtering by simulation run.
+  user_action: Use the scenario's Agent Stream ID and omit experiment_id and metrics_testing_id.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["simulations", "simulation_run", "validation"]
+
+- error_code: 13803
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: This simulation run has too many sessions to show its records.
+  user_action: Open the scenario's Agent Stream to browse its records.
+  http_status_code: 422
+  retriable: false
+  telemetry_tags: ["simulations", "simulation_run", "validation"]
+
+# --- Simulation sessions (13850-13899) ---
+
+# The brief is not one of the briefs that the run's snapshot lists
+- error_code: 13850
+  error_type: data_validation_error
+  error_group: simulations
+  severity: medium
+  default_message: The actor brief is not part of this simulation run.
+  user_action: Choose a brief that the scenario had when the run started. A session can play only a brief of its run.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "actor brief is not part of this simulation run"
+  telemetry_tags: ["simulations", "simulation_session", "validation"]
+
+# The session does not exist in the run
+- error_code: 13851
+  error_type: not_found_error
+  error_group: simulations
+  severity: medium
+  default_message: The simulation session was not found in this run.
+  user_action: Check the session ID. A session is available only in the run that it belongs to.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "simulation session was not found"
+  telemetry_tags: ["simulations", "simulation_session", "not_found"]
+
+# The run has ended, so it takes no new sessions
+- error_code: 13852
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The simulation run has ended.
+  user_action: Start a new simulation run, then start its sessions.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "simulation run has ended"
+  telemetry_tags: ["simulations", "simulation_session", "conflict"]
+
+# The run's snapshot lists no briefs, so a session has no brief to play
+- error_code: 13853
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The simulation run has no actor briefs.
+  user_action: Add actor briefs to the scenario, then start a new simulation run. A run plays only the briefs that the scenario had when it started.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "simulation run has no actor briefs"
+  telemetry_tags: ["simulations", "simulation_session", "actor_brief", "validation"]
+
+# The run has ended, so its sessions take no new messages
+- error_code: 13854
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The simulation run has ended, so its sessions take no new messages.
+  user_action: Start a new simulation run, then start its sessions.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "sessions take no new messages"
+  telemetry_tags: ["simulations", "simulation_session", "conflict"]
+
+# A tool schema in the run's snapshot is not a JSON Schema that the tool simulation can use
+- error_code: 13855
+  error_type: data_validation_error
+  error_group: simulations
+  severity: medium
+  default_message: The tool has a JSON Schema that the simulation cannot use.
+  user_action: Fix the tool's arguments_schema or response_format in the scenario, then start a new simulation run. A run uses the tools that the scenario had when it started.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "JSON Schema that the simulation can"
+    - "do not match its output schema"
+  telemetry_tags: ["simulations", "simulation_session", "tool", "validation"]
+
+# The tool call's arguments hold a value that UTF-8 JSON cannot carry, so the api cannot send them to runners-api
+- error_code: 13856
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The tool call arguments contain NaN, Infinity or an unpaired UTF-16 surrogate, which JSON cannot carry.
+  user_action: Replace each NaN or Infinity in the tool call arguments with a finite number, a string or null. Send text as valid Unicode, without a lone half of a surrogate pair, which a string cut inside an emoji can leave.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "tool call arguments contain NaN, Infinity or an unpaired UTF-16 surrogate"
+  telemetry_tags: ["simulations", "simulation_session", "tool", "validation"]
+
+# The session has ended, so it takes no new messages, tool calls or state changes
+- error_code: 13857
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The simulation session has ended.
+  user_action: Start a new session of the run. If the run has ended too, start a new simulation run. The state of an ended session stays readable.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "simulation session has ended"
+  telemetry_tags: ["simulations", "simulation_session", "conflict"]
+
+# The session's state collection has no document with this key
+- error_code: 13858
+  error_type: not_found_error
+  error_group: simulations
+  severity: low
+  default_message: The state document was not found in this session's collection.
+  user_action: Check the collection name and the document key. List the collection to see its keys.
+  http_status_code: 404
+  retriable: false
+  message_patterns:
+    - "state document was not found"
+  telemetry_tags: ["simulations", "simulation_session", "state", "not_found"]
+
+# A create names a key that the collection already has
+- error_code: 13859
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The collection already has a state document with this key.
+  user_action: Use another key, or send no key so that the server generates one. To replace the document, use PUT.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "already has a state document with this key"
+  telemetry_tags: ["simulations", "simulation_session", "state", "conflict"]
+
+# If-Match does not match the document's version, or names a missing document
+- error_code: 13860
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The If-Match header does not match the state document's current version.
+  user_action: Read the document again to get its current version, then retry the write with that version.
+  http_status_code: 412
+  retriable: false
+  message_patterns:
+    - "If-Match header does not match the state document"
+  telemetry_tags: ["simulations", "simulation_session", "state", "conflict"]
+
+# The document is larger than the document limit
+- error_code: 13861
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The state document is larger than the document limit.
+  user_action: Keep each state document at 1 MiB or less, counted as Postgres prints it, with a space after each colon and comma and numbers without an exponent. Split a large value into several documents.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "state document is larger than"
+  telemetry_tags: ["simulations", "simulation_session", "state", "validation"]
+
+# The write would put the session's state over its size or document-count quota
+- error_code: 13862
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The write would put the session's state over its quota.
+  user_action: Delete documents that the session no longer needs. A session's state holds at most 10 MiB and 10,000 documents.
+  http_status_code: 409
+  retriable: false
+  message_patterns:
+    - "would put the session's state over"
+  telemetry_tags: ["simulations", "simulation_session", "state", "quota"]
+
+# The session's state is too large for the prompt of a simulated tool call
+- error_code: 13863
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The session's state is too large for a simulated tool call.
+  user_action: Delete the state documents that the session's tools do not need, or make them smaller. A tool call can use a state of at most 128 KiB as compact JSON.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "so a tool call cannot use it"
+  telemetry_tags: ["simulations", "simulation_session", "state", "tool_call"]
+
+# The initial state of a session start is over the session's size or document-count quota
+- error_code: 13864
+  error_type: data_validation_error
+  error_group: simulations
+  severity: low
+  default_message: The initial state is over the session's quota.
+  user_action: Start the session with an initial state of at most 10 MiB and 10,000 documents. The size counts each value as Postgres prints it, with a space after each colon and comma and numbers without an exponent.
+  http_status_code: 422
+  retriable: false
+  message_patterns:
+    - "initial state is over the session's quota"
+  telemetry_tags: ["simulations", "simulation_session", "state", "quota"]
+
+# =============================================================================
+# SECTION: WIZARD ERRORS (14000-14499)
+# =============================================================================
+
+- error_code: 14000
+  error_type: data_validation_error
+  error_group: wizard
+  severity: medium
+  default_message: The input is too long to calculate this metric. Shorten the input and try again.
+  user_action: Shorten the conversation, tool definitions, or response used by the metric, then recompute it.
+  http_status_code: 400
+  retriable: false
+  telemetry_tags: ["wizard", "context"]
