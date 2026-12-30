@@ -29,3 +29,36 @@ The minimum permissions for creating annotations are: organization users, and pr
 Galileo's Annotation Queues enable teams to organize and scale human feedback by grouping project logs (sessions, traces, and spans) for structured review by subject matter experts.
 
 ![Annotation Queue in the UI](/images/release-notes/2026-02-27/annotation.png)
+
+### Required and optional rubric fields
+
+Each field in a queue's rubric is either **required** or **optional**. Required fields must be filled in before an annotator can move on, while optional fields can be left empty. New fields are required by default.
+
+To change a field, open the queue's rubric, add or edit a field, and use the **Required for annotation** switch. Required fields are marked with an asterisk (\*) in the rubric table.
+
+The following rules keep every queue completable:
+
+- The first field you add to an empty queue must be required.
+- A queue must always have at least one required field. You can't set the only required field to optional or delete it. Make another field required first.
+
+When annotators work through a queue:
+
+- **Next** and **End** stay disabled until every required field has a value. Hover over the button to see why.
+- Optional fields never hold up the queue. Once all required fields are filled in, the queue moves on.
+- A record counts as complete when all of its required fields are filled in, and the queue's progress counts required fields only. Clearing a required value lowers the progress again.
+
+<Note>
+  Queues created before this feature keep working as before: all their existing fields are required.
+</Note>
+
+#### Set the required flag through the API
+
+When you create or update an annotation template for a queue, include the `required` boolean. If you leave it out when creating a field, the field is required. If you leave it out when updating, the current setting is kept.
+
+The API rejects changes that would leave a queue without a required field:
+
+| Error code | HTTP status | Cause                                                              |
+| ---------- | ----------- | ------------------------------------------------------------------ |
+| 8013       | 422         | The first field in an empty queue must be required.                |
+| 8014       | 409         | The only required field in the queue can't be set to optional.     |
+| 8015       | 409         | The only required field in the queue can't be deleted.             |
