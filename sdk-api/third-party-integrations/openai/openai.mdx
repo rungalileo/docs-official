@@ -73,6 +73,25 @@ This example will automatically produce a single-span trace in your Log stream. 
 - Token usage
 - Other relevant metadata
 
+## OpenAI-compatible providers
+
+The wrapper also accepts any OpenAI-compatible endpoint. Point the OpenAI client at the provider's base URL, for example [Nodecode Cyber v1](https://nodecode.ai/cyber):
+
+```python
+from galileo.openai import openai
+
+client = openai.OpenAI(
+    base_url="https://api.nodecode.ai/v1",
+    api_key="sk-nc-...",
+)
+
+response = client.chat.completions.create(
+    model="nodecode-cyber-v1",
+    messages=[{"role": "user", "content": "Say hello"}],
+)
+print(response.choices[0].message.content)
+```
+
 ## Responses API (Python only)
 
 The Python SDK also supports OpenAI's [Responses API](https://platform.openai.com/docs/api-reference/responses), which provides a simplified interface for single-turn interactions and additional features like built-in tools.
